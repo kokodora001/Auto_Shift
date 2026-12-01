@@ -1,0 +1,59 @@
+{
+  "rules": {
+    "owner": {
+      ".read": true,
+      ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+    },
+    "admins": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((root.child('admins').child(auth.uid).exists() && $uid !== root.child('owner').val()) || ($uid === auth.uid && !root.child('owner').exists() && newData.parent().parent().child('owner').val() === auth.uid))",
+        ".validate": "newData.hasChild('loginId')"
+      }
+    },
+    "staff": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
+        ".validate": "newData.hasChildren(['name', 'loginId'])"
+      }
+    },
+    "avail": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && root.child('staff').child($uid).exists()",
+        ".write": "auth != null && (root.child('admins').child(auth.uid).exists() || (auth.uid === $uid && root.child('staff').child($uid).exists() && root.child('public/settings/locked').val() !== true))",
+        "days": {
+          "$d": {
+            ".validate": "newData.child('t').val() === 'off' || (newData.child('t').val() === 'ok' && newData.child('s').isString() && newData.child('e').isString())"
+          }
+        },
+        "note": { ".validate": "newData.isString() && newData.val().length <= 300" },
+        "updatedAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+    "admin": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      ".write": "auth != null && root.child('admins').child(auth.uid).exists()"
+    },
+    "public": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).exists() || root.child('staff').child(auth.uid).exists())",
+      ".write": "auth != null && root.child('admins').child(auth.uid).exists()"
+    },
+    "published": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
+      "all": {
+        ".read": "auth != null && root.child('staff').child(auth.uid).exists()"
+      },
+      "mine": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid && root.child('staff').child($uid).exists()"
+        }
+      }
+    }
+  }
+}
