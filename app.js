@@ -3,11 +3,11 @@
 //  見せる・見せないは画面で分けているが、本当の守りは
 //  database.rules.json（Firebase 側のルール）で行っている。
 // =============================================================
-import { LOGIC_VERSION, WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js?v=1.5.0';
-import { STORE_VERSION, createStore, isLocalMode, validId, normId, authMessage } from './store.js?v=1.5.0';
+import { LOGIC_VERSION, WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js?v=1.5.1';
+import { STORE_VERSION, createStore, isLocalMode, validId, normId, authMessage } from './store.js?v=1.5.1';
 
 // ★ 更新して push するたびに、ここと store.js・logic.js のバージョンを上げる
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const $ = (s) => document.querySelector(s), app = $('#app');
 function showVersion() {
   // index.html が古いままでも表示できるよう、場所がなければ自分で作る
@@ -17,12 +17,15 @@ function showVersion() {
     const who = $('#who');
     if (who) who.parentNode.insertBefore(el, who); else document.body.prepend(el);
   }
-  const ok = VERSION === STORE_VERSION && VERSION === LOGIC_VERSION;
+  const css = getComputedStyle(document.documentElement).getPropertyValue('--css-ver').replace(/['"\s]/g, '') || 'なし';
+  const html = (document.querySelector('script[type=module][src*="app.js"]')?.getAttribute('src') || '').split('v=')[1] || 'なし';
+  const ok = [STORE_VERSION, LOGIC_VERSION, css, html].every((v) => v === VERSION);
   el.textContent = 'v' + VERSION + (ok ? '' : ' ⚠ファイル不一致');
-  el.title = ok ? '' : `app.js ${VERSION} / store.js ${STORE_VERSION} / logic.js ${LOGIC_VERSION}。古いファイルが残っています。再読み込みしてください`;
+  el.title = ok ? '' : `app.js ${VERSION} / store.js ${STORE_VERSION} / logic.js ${LOGIC_VERSION} / style.css ${css} / index.html ${html}。古いファイルが残っています`;
   el.classList.toggle('bad-ver', !ok);
 }
 showVersion();
+addEventListener('load', showVersion);
 let B = null, me = null, subs = [], S = null, P = null, busy = false;
 const UI = { tab: null, avEmp: null, mode: 'ok', bs: '09:00', be: '17:00', msg: '', arm: '', flash: '', saveState: '' };
 const ADMIN_TABS = [['emp', '従業員'], ['av', '希望の確認'], ['tpl', 'ワークスケジュール'], ['shift', 'シフト作成・調整'], ['pub', '公開・一覧'], ['set', '設定']];

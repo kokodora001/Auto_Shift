@@ -4,10 +4,10 @@
 //  - ローカルテストモード：localStorage だけで動く（セキュリティなし・動作確認用）
 //  どちらも同じインターフェースを返すので、app.js は違いを意識しない。
 // =============================================================
-import { firebaseConfig } from './firebase-config.js?v=1.5.0';
+import { firebaseConfig } from './firebase-config.js?v=1.5.1';
 
 const FIREBASE_VERSION = '10.14.1';
-export const STORE_VERSION = '1.5.0';
+export const STORE_VERSION = '1.5.1';
 // 従業員番号を Firebase のメール形式に変換する（例：1001 → emp1001@shift.example.com。実際にメールは送られない）
 const MAIL_DOMAIN = 'shift.example.com';
 // 全角数字やスペースが混ざっても半角数字にそろえる

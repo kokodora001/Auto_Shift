@@ -3,7 +3,7 @@
    PICTURE: 作業面そのもの（カレンダー、時間帯バー、日ごとのシフトカード）。
    COLOUR and TYPE: スチールの盤面・黒・白・警告の赤。数字は Inter Tight、和文は Noto Sans JP。
    LAYOUT: 黒いヘッダーとタブ、その直下に作業面。カードは幅に応じて折り返す。 */
-:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#21262b);--ink:light-dark(#111417,#eef1f3);--mut:light-dark(#56616b,#9aa5ae);--ln:light-dark(#c3cad0,#363d44);--red:#e8251a;--amb:light-dark(#a86f00,#f0b429);--ok:light-dark(#1d2329,#dfe5ea);--okt:light-dark(#fff,#111417);--soft:light-dark(#eef1f3,#1b1f23)}
+:root{--css-ver:'1.5.1';color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#21262b);--ink:light-dark(#111417,#eef1f3);--mut:light-dark(#56616b,#9aa5ae);--ln:light-dark(#c3cad0,#363d44);--red:#e8251a;--amb:light-dark(#a86f00,#f0b429);--ok:light-dark(#1d2329,#dfe5ea);--okt:light-dark(#fff,#111417);--soft:light-dark(#eef1f3,#1b1f23)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
@@ -113,3 +113,37 @@ header .who button{background:#1d2227;border-color:#3a4148;color:#fff;min-height
 .hr{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .ver{font:600 13px "Inter Tight",sans-serif;color:#aab4bd;border:1px solid #3a4148;border-radius:99px;padding:3px 10px;white-space:nowrap}
 .ver.bad-ver{color:#fff;background:var(--red);border-color:var(--red)}
+/* 日付の帯とタイムライン */
+:root{--asg:light-dark(#2456c9,#7aa2ff);--asgt:light-dark(#fff,#0d1320);--avc:light-dark(#cdd3d9,#3d454d)}
+.dstrip{display:flex;gap:6px;overflow-x:auto;padding:8px 2px 8px;margin:4px 0 6px;scroll-snap-type:x proximity}
+.dstrip button{flex:none;min-width:56px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:4px 6px;position:relative;background:var(--pn);scroll-snap-align:center}
+.dstrip button b{font:700 15px "Inter Tight",sans-serif}.dstrip button small{font-size:12px;color:var(--mut)}.dstrip small.su{color:var(--red)}
+.dstrip button[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.dstrip button[aria-current=true] small{color:inherit}
+.dstrip button.lk{border-style:dashed}
+.dstrip i{position:absolute;top:-7px;right:-5px;background:var(--red);color:#fff;border-radius:99px;font:700 11px/18px "Inter Tight";min-width:18px;padding:0 4px;font-style:normal}
+.dnav{margin-bottom:10px}
+.vday .day{padding:16px clamp(12px,2vw,20px)}
+.gw{margin:10px 0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mut);margin-bottom:8px}
+.legend i{display:inline-block;width:18px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.lg-asg{background:var(--asg)}.lg-av{background:var(--avc)}.lg-tr{background:var(--amb)}.lg-out{background:var(--red)}.lg-short{background:var(--red)}
+.gh,.gc,.gr{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center}
+.gh .t{position:relative;height:18px;margin:0 4px}.gh .t span{position:absolute;transform:translateX(-50%);font:500 11px "Inter Tight";color:var(--mut)}
+.nm{font-size:13px;padding-right:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15}.nm small{display:block;font-size:11px;color:var(--mut)}
+.gr.off .nm{color:var(--mut)}
+.cv{display:flex;height:24px;margin:0 4px;border-radius:4px;overflow:hidden}
+.cv span{flex:1;font:600 10px/24px "Inter Tight";text-align:center;border-right:1px solid var(--pn);color:var(--mut);overflow:hidden}
+.cv .ok{background:var(--soft);color:var(--ink)}.cv .short{background:var(--red);color:#fff}.cv .over{background:color-mix(in srgb,var(--amb) 35%,transparent);color:var(--ink)}
+.gl{position:relative;height:36px;margin:0 4px;border-bottom:1px solid var(--ln);background-image:repeating-linear-gradient(90deg,var(--ln) 0 1px,transparent 1px calc(100% / var(--h)));touch-action:pan-y;cursor:crosshair}
+.gl .av{position:absolute;top:7px;bottom:7px;background:var(--avc);border-radius:4px;pointer-events:none}
+.gl .bar{position:absolute;top:4px;bottom:4px;background:var(--asg);color:var(--asgt);border-radius:5px;font:600 12px/28px "Inter Tight","Noto Sans JP",sans-serif;padding:0 7px;white-space:nowrap;overflow:hidden;cursor:grab;touch-action:none;box-shadow:0 1px 0 rgba(0,0,0,.15)}
+.gl .bar span{pointer-events:none}
+.gl .bar::before,.gl .bar::after{content:"";position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}.gl .bar::before{left:0}.gl .bar::after{right:0}
+.gl .bar.free{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,255,255,.18) 6px 12px)}
+.gl .bar.tr{background:var(--amb);color:#fff}
+.gl .bar.out,.gl .bar.ng{background:var(--red);color:#fff}
+.gl .bar.ghost{opacity:.75;outline:2px dashed var(--ink);background:var(--asg)}
+.gfoot{margin-top:10px}
+.lst-ed{margin-top:10px;border-top:1px solid var(--ln);padding-top:6px}.lst-ed summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.pos.free .lab b{color:var(--asg)}
+@media(max-width:600px){.gh,.gc,.gr{grid-template-columns:64px minmax(0,1fr)}.nm{font-size:12px}.cv span{font-size:0}.gl .bar{font-size:11px;padding:0 4px}}

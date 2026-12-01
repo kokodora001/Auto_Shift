@@ -116,7 +116,7 @@ VS Code の Live Server などで `index.html` を開くと、ブラウザの中
 
 画面右上（名前の左）に `v1.3.0` のようにバージョンが出ます。
 更新して push するときは、`app.js` の `VERSION`、`store.js` の `STORE_VERSION`、`logic.js` の `LOGIC_VERSION` を同じ値に上げてください。
-あわせて、読み込み先の末尾に付いている `?v=1.5.0` も同じ値に変えます（`index.html` の `app.js?v=` と `style.css?v=`、`app.js` の `logic.js?v=` と `store.js?v=`、`store.js` の `firebase-config.js?v=`）。
+あわせて、読み込み先の末尾に付いている `?v=1.5.1` も同じ値に変えます（`style.css` 先頭の `--css-ver`、`index.html` の `app.js?v=` と `style.css?v=`、`app.js` の `logic.js?v=` と `store.js?v=`、`store.js` の `firebase-config.js?v=`）。
 この番号が変わると、ブラウザは古いファイルを使い回さずに新しく読み込みます。
 3つがそろっていないと赤く「ファイル不一致」と出るので、一部のファイルだけ古いまま読み込まれていることが分かります。
 表示が古いままのときは、GitHub Pages の反映待ち（数分）か、ブラウザのキャッシュです。PCは Ctrl+Shift+R、スマホはタブを閉じて開き直してください。
