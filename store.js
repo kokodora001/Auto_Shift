@@ -7,6 +7,7 @@
 import { firebaseConfig } from './firebase-config.js';
 
 const FIREBASE_VERSION = '10.14.1';
+export const STORE_VERSION = '1.3.0';
 // 従業員番号を Firebase のメール形式に変換する（例：1001 → emp1001@shift.example.com。実際にメールは送られない）
 const MAIL_DOMAIN = 'shift.example.com';
 // 全角数字やスペースが混ざっても半角数字にそろえる
@@ -52,13 +53,16 @@ async function createFirebaseStore() {
     async signUpSelf(id, pw) { const r = await A.createUserWithEmailAndPassword(auth, toEmail(id), pw); return r.user.uid; },
     signOut() { return A.signOut(auth); },
     // 管理者が他の人のアカウントを作る。別インスタンスで作るので管理者はログアウトされない
-    async createAccount(id, pw) {
-      const sec = initializeApp(firebaseConfig, 'sec-' + Date.now());
+    // reuse=true のときは、既にあるアカウントでもパスワードが合えばそのuidを返す（テストデータの入れ直し用）
+    async createAccount(id, pw, reuse = false) {
+      const sec = initializeApp(firebaseConfig, 'sec-' + Date.now() + Math.random());
       try {
         const sa = A.getAuth(sec);
-        const r = await A.createUserWithEmailAndPassword(sa, toEmail(id), pw);
+        let u;
+        try { u = (await A.createUserWithEmailAndPassword(sa, toEmail(id), pw)).user.uid; }
+        catch (e) { if (!reuse || !String(e?.code).includes('email-already-in-use')) throw e; u = (await A.signInWithEmailAndPassword(sa, toEmail(id), pw)).user.uid; }
         await A.signOut(sa);
-        return r.user.uid;
+        return u;
       } finally { await deleteApp(sec); }
     },
     async changePassword(cur, pw) {
@@ -114,7 +118,11 @@ function createLocalStore() {
     },
     async signUpSelf(id, pw) { const u = newAccount(id, pw); session = { uid: u }; store(SKEY, session); emitAuth(); return u; },
     async signOut() { session = null; store(SKEY, null); emitAuth(); },
-    async createAccount(id, pw) { return newAccount(id, pw); },
+    async createAccount(id, pw, reuse = false) {
+      const a = accounts()[normId(id)];
+      if (reuse && a && a.pw === pw) return a.uid;
+      return newAccount(id, pw);
+    },
     async changePassword(cur, pw) {
       const a = accounts(), k = Object.keys(a).find((x) => a[x].uid === session?.uid);
       if (!k || a[k].pw !== cur) throw { code: 'invalid-credential' };

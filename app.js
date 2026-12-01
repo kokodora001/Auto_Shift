@@ -3,10 +3,20 @@
 //  見せる・見せないは画面で分けているが、本当の守りは
 //  database.rules.json（Firebase 側のルール）で行っている。
 // =============================================================
-import { WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js';
-import { createStore, isLocalMode, validId, normId, authMessage } from './store.js';
+import { LOGIC_VERSION, WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js';
+import { STORE_VERSION, createStore, isLocalMode, validId, normId, authMessage } from './store.js';
 
+// ★ 更新して push するたびに、ここと store.js・logic.js のバージョンを上げる
+const VERSION = '1.3.0';
 const $ = (s) => document.querySelector(s), app = $('#app');
+function showVersion() {
+  const el = $('#ver'); if (!el) return;
+  const ok = VERSION === STORE_VERSION && VERSION === LOGIC_VERSION;
+  el.textContent = 'v' + VERSION + (ok ? '' : ' ⚠ファイル不一致');
+  el.title = ok ? '' : `app.js ${VERSION} / store.js ${STORE_VERSION} / logic.js ${LOGIC_VERSION}。古いファイルが残っています。再読み込みしてください`;
+  el.classList.toggle('bad-ver', !ok);
+}
+showVersion();
 let B = null, me = null, subs = [], S = null, P = null, busy = false;
 const UI = { tab: null, avEmp: null, mode: 'ok', bs: '09:00', be: '17:00', msg: '', arm: '', flash: '', saveState: '' };
 const ADMIN_TABS = [['emp', '従業員'], ['av', '希望の確認'], ['tpl', 'ワークスケジュール'], ['shift', 'シフト作成・調整'], ['pub', '公開・一覧'], ['set', '設定']];
@@ -93,7 +103,7 @@ function vEmp() {
    <label class="chk"><input type="checkbox" name="t">研修中</label><button class="dark" ${busy ? 'disabled' : ''}>追加</button></form>
   ${UI.flash && UI.flash !== 'setup' ? `<p class="ok-msg">${esc(UI.flash)}</p>` : ''}
   ${S.emps.length ? `<table class="stack"><thead><tr><th>名前</th><th>従業員番号</th><th>週の日数</th><th>週の時間</th><th>研修中</th><th></th></tr></thead><tbody>${S.emps.map((e) => `<tr>
-   <td><input data-e="${esc(e.id)}|name" value="${esc(e.name)}"></td><td class="num">${esc(e.loginId)}</td>
+   <td><input data-e="${esc(e.id)}|name" value="${esc(e.name)}"></td><td class="num">${esc(e.loginId)}${e.test ? ' <span class="tag">テスト</span>' : ''}</td>
    <td><input type="number" min="0" max="7" step="0.5" data-e="${esc(e.id)}|wDays" value="${esc(e.wDays)}"></td>
    <td><input type="number" min="0" max="60" step="0.5" data-e="${esc(e.id)}|wHours" value="${esc(e.wHours)}"></td>
    <td><input type="checkbox" data-e="${esc(e.id)}|trainee" ${e.trainee ? 'checked' : ''}></td>
@@ -225,7 +235,47 @@ function vSet() {
   <section class="card"><h2>管理者</h2><p class="hint">管理者は希望・契約・一緒にしない組み合わせなど、すべてを見て編集できます。</p>
   ${S.admins.map((a) => `<span class="pill">${esc(a.loginId)}${a.id === S.ownerUid ? '（最初の管理者）' : ''}${a.id !== S.ownerUid && a.id !== me.uid ? `<button class="x" data-del-admin="${esc(a.id)}">${UI.arm === 'a' + a.id ? '本当に外す' : '外す'}</button>` : ''}</span>`).join('')}
   <form id="fAdmin" class="row" style="margin-top:12px" autocomplete="off"><label style="flex:1">従業員番号<input name="lid" required inputmode="numeric" pattern="[0-9０-９]*"></label><label style="flex:1">初期パスワード<input name="pw" required minlength="6" autocomplete="new-password"></label><button class="dark">管理者を追加</button></form><p class="err" id="adminErr"></p></section></div>
+  <section class="card"><h2>テストデータ</h2>
+  <p class="hint">動作確認用に、テスト従業員${TEST.length}人（従業員番号 ${TEST_BASE + 1}〜${TEST_BASE + TEST.length}、パスワードはすべて <b class="n">${TEST_PW}</b>）を、今の対象期間の希望と「一緒にしない組み合わせ」1組付きで登録します。この番号とパスワードでログインすれば、従業員側の画面も確認できます。名前には「テスト」が付き、「テストデータを消す」でまとめて削除できます。</p>
+  <div class="bar2"><button class="dark" id="addTest" ${busy ? 'disabled' : ''}>${S.emps.some((e) => e.test) ? 'テストデータを入れ直す' : 'テストデータを入れる'}</button>${S.emps.some((e) => e.test) ? `<button class="ghost" id="delTest" style="color:var(--red)">${UI.arm === 'deltest' ? '本当に消す' : 'テストデータを消す'}</button>` : ''}<span class="hint" style="margin:0" id="testMsg">${esc(UI.testMsg || '')}</span></div></section>
   ${vPw()}`;
+}
+const TEST_BASE = 8000, TEST_PW = 'test1234';
+// [名前, 週日数, 週時間, 研修中, 出勤できる曜日, 開始, 終了]
+const TEST = [
+  ['テスト佐藤', 5, 35, 0, [1, 2, 3, 4, 5], '09:00', '22:00'], ['テスト鈴木', 4, 26, 0, [1, 2, 3, 5, 6], '09:00', '18:00'],
+  ['テスト高橋', 3, 18, 0, [2, 4, 6, 0], '15:00', '22:00'], ['テスト田中', 3, 15, 0, [1, 3, 5, 6, 0], '12:00', '22:00'],
+  ['テスト伊藤', 2, 10, 0, [6, 0, 3], '09:00', '22:00'], ['テスト渡辺', 4, 24, 0, [1, 2, 4, 5, 0], '09:00', '22:00'],
+  ['テスト山本', 2, 12, 0, [3, 4, 6, 1], '17:00', '22:00'], ['テスト小林', 3, 20, 0, [2, 3, 4, 6, 0], '09:00', '17:00'],
+  ['テスト加藤', 4, 22, 0, [1, 2, 3, 4, 5, 6], '16:00', '22:00'], ['テスト中村', 2, 8, 1, [6, 0], '09:00', '15:00'],
+];
+async function addTestData() {
+  busy = true; UI.testMsg = '登録中…'; render();
+  const D = dates(S.period), ids = [];
+  try {
+    for (let i = 0; i < TEST.length; i++) {
+      const [name, wDays, wHours, tr, ds, s, e] = TEST[i], num = String(TEST_BASE + i + 1);
+      UI.testMsg = `登録中… ${i + 1}/${TEST.length}`; const m = $('#testMsg'); if (m) m.textContent = UI.testMsg;
+      const u = await B.createAccount(num, TEST_PW, true);
+      const days = {};
+      D.forEach((d, j) => { if (ds.includes(dow(d))) days[d] = { t: 'ok', s, e }; if ((j + i * 3) % 11 === 4) days[d] = { t: 'off' }; });
+      await B.set('staff/' + u, { name, loginId: num, wDays, wHours, trainee: !!tr, test: true, createdAt: Date.now() + i });
+      await B.set('avail/' + u, { days, note: i === 3 ? '月末はテストのため少なめ希望（テストデータ）' : '', updatedAt: Date.now() });
+      ids.push(u);
+    }
+    if (!isNG(S, ids[1], ids[5])) S.ng.push([ids[1], ids[5]]);
+    saveState();
+    UI.testMsg = `テスト従業員${TEST.length}人を登録しました。`;
+  } catch (x) { UI.testMsg = '途中で止まりました：' + authMessage(x); }
+  busy = false; render();
+}
+async function delTestData() {
+  const T = S.emps.filter((e) => e.test).map((e) => e.id), up = {};
+  T.forEach((id) => { up['staff/' + id] = null; up['avail/' + id] = null; up['published/mine/' + id] = null; });
+  S.ng = S.ng.filter((p) => !p.some((x) => T.includes(x)));
+  for (const d in S.result) { S.result[d].rows.forEach((r) => { if (T.includes(r.emp)) r.emp = null; }); }
+  try { await B.update('', up); UI.testMsg = 'テストデータを消しました。ログイン用のアカウント（8001〜）はFirebaseに残りますが、何も見られません。'; } catch (x) { UI.testMsg = authMessage(x); }
+  commitA();
 }
 
 /* ================= 従業員 ================= */
@@ -389,6 +439,8 @@ document.addEventListener('click', async (ev) => {
   }
   if (t.id === 'unpublish') return arm('unpub', async () => { try { await B.remove('published'); UI.flash = '公開を取り下げました。'; } catch (e) { UI.flash = authMessage(e); } render(); });
   if (t.id === 'cpTsv') { const D = dates(S.period), { table } = publishData(S); return copyText([['名前', ...D.map((d) => `${md(d)}(${WD[dow(d)]})`)].join('\t'), ...table.map((r) => [r.name, ...D.map((d) => r.days[d] || '')].join('\t'))].join('\n')); }
+  if (t.id === 'addTest') return addTestData();
+  if (t.id === 'delTest') return arm('deltest', delTestData);
   if (ds.delAdmin) return arm('a' + ds.delAdmin, async () => { try { await B.remove('admins/' + ds.delAdmin); } catch (e) { $('#adminErr').textContent = authMessage(e); } });
 });
 

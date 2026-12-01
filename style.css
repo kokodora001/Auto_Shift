@@ -110,3 +110,6 @@ header .who button{background:#1d2227;border-color:#3a4148;color:#fff;min-height
 .mx td.at{font-size:11px;padding:0 6px;white-space:nowrap;color:var(--mut)}
 .hide{display:none}.narrow{max-width:520px}
 .note{margin-bottom:16px}
+.hr{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ver{font:600 13px "Inter Tight",sans-serif;color:#aab4bd;border:1px solid #3a4148;border-radius:99px;padding:3px 10px;white-space:nowrap}
+.ver.bad-ver{color:#fff;background:var(--red);border-color:var(--red)}
