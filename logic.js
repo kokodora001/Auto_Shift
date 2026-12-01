@@ -3,7 +3,7 @@
 //  （画面にも Firebase にも依存しない純粋な関数だけを置く）
 // =============================================================
 // バージョン（app.js / store.js / logic.js の3つで同じ値にそろえる）
-export const LOGIC_VERSION = '1.3.0';
+export const LOGIC_VERSION = '1.5.0';
 export const WD = ['日', '月', '火', '水', '木', '金', '土'];
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const tm = (t) => { if (!t) return 0; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
@@ -49,8 +49,8 @@ export const candTpls = (S, d) => candIds(S, d).map((id) => S.tpls.find((t) => t
 export function avOK(S, id, d, s, e) { const a = S.avail[id]?.[d]; return !!a && a.t === 'ok' && tm(a.s) <= s && tm(a.e) >= e; }
 export function stat(S, id, d, s, e) {
   const a = S.avail[id]?.[d];
-  if (!a) return ['未', '希望が未提出'];
-  if (a.t === 'off') return ['休', '希望休'];
+  // 何も入力していない日も希望休として扱う
+  if (!a || a.t !== 'ok') return ['休', '希望休'];
   return avOK(S, id, d, tm(s), tm(e)) ? ['○', ''] : ['△', '出勤可能時間外'];
 }
 export const rowsOf = (S, d) => arr(S.result[d]?.rows).map((x) => ({ ...x, emp: x.emp || null }));
