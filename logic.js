@@ -3,7 +3,7 @@
 //  （画面にも Firebase にも依存しない純粋な関数だけを置く）
 // =============================================================
 // バージョン（app.js / store.js / logic.js の3つで同じ値にそろえる）
-export const LOGIC_VERSION = '1.5.1';
+export const LOGIC_VERSION = '1.6.0';
 export const WD = ['日', '月', '火', '水', '木', '金', '土'];
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const tm = (t) => { if (!t) return 0; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
@@ -57,13 +57,41 @@ export const rowsOf = (S, d) => arr(S.result[d]?.rows).map((x) => ({ ...x, emp: 
 export const exOf = (S, d) => arr(S.result[d]?.ex);
 export const empByName = (S, n) => S.emps.find((e) => e.name === String(n || '').trim());
 
+/* ---------- 労働基準法（1日8時間・週40時間・休憩） ---------- */
+export const LAW_DAY = 480, LAW_WEEK = 2400;
+// 拘束時間（分）から必要な休憩（分）：実働6時間を超えたら45分、8時間を超えたら60分
+export const breakLen = (span) => (span <= 360 ? 0 : span - 45 <= 480 ? 45 : 60);
+export const workOf = (x) => { const sp = Math.max(0, tm(x.e) - tm(x.s)); return sp - (x.bs && x.be ? Math.max(0, tm(x.be) - tm(x.bs)) : breakLen(sp)); };
+export const legalSpan = (span) => span - breakLen(span) <= LAW_DAY; // 拘束9時間まで
+const brOK = (x, need) => x.bs && x.be && tm(x.bs) >= tm(x.s) && tm(x.be) <= tm(x.e) && tm(x.be) - tm(x.bs) >= need;
+// その日の勤務に休憩を入れる。手で決めた休憩（bm）や、条件を満たす既存の休憩はそのまま。他の人と重ならないようにずらす
+export function fixBreaks(r) {
+  if (!r) return;
+  const items = [...(r.rows || []).filter((x) => x.emp), ...(r.ex || [])].sort((a, b) => tm(a.s) - tm(b.s));
+  const taken = [];
+  items.forEach((x) => {
+    const sp = tm(x.e) - tm(x.s), need = breakLen(sp);
+    if (!need) { delete x.bs; delete x.be; delete x.bm; return; }
+    if (brOK(x, need) && (x.bm || tm(x.be) - tm(x.bs) === need)) { taken.push([tm(x.bs), tm(x.be)]); return; }
+    delete x.bm;
+    const lo = tm(x.s) + Math.ceil(((sp - need) * 0.3) / 15) * 15, hi = tm(x.s) + Math.floor(((sp - need) * 0.7) / 15) * 15, mid = tm(x.s) + (sp - need) / 2;
+    let best = lo, bsc = 1e9;
+    for (let t = lo; t <= Math.max(lo, hi); t += 15) {
+      const ovl = taken.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, t + need) - Math.max(a, t)), 0);
+      const sc = ovl * 10 + Math.abs(t - mid);
+      if (sc < bsc) { bsc = sc; best = t; }
+    }
+    x.bs = fm(best); x.be = fm(best + need); taken.push([best, best + need]);
+  });
+}
+
 /* ---------- 契約との比較 ---------- */
 export function ctx(S) { const D = dates(S.period), wd = {}; D.forEach((d) => { const k = wk(d); wd[k] = (wd[k] || 0) + 1; }); return { D, wd }; }
 export const tgt = (e, k, c) => { const f = (c.wd[k] || 0) / 7; return { d: (+e.wDays || 0) * f, h: (+e.wHours || 0) * f }; };
 export function entries(S, d) {
   const out = [];
-  rowsOf(S, d).forEach((x) => { if (x.emp) out.push({ emp: x.emp, s: x.s, e: x.e }); });
-  exOf(S, d).forEach((x) => { const m = empByName(S, x.name); if (m) out.push({ emp: m.id, s: x.s, e: x.e, tr: 1 }); });
+  rowsOf(S, d).forEach((x) => { if (x.emp) out.push({ emp: x.emp, s: x.s, e: x.e, bs: x.bs, be: x.be }); });
+  exOf(S, d).forEach((x) => { const m = empByName(S, x.name); if (m) out.push({ emp: m.id, s: x.s, e: x.e, bs: x.bs, be: x.be, tr: 1 }); });
   return out;
 }
 export function baseLoad(S, skip, c) {
@@ -74,7 +102,7 @@ export function baseLoad(S, skip, c) {
     entries(S, d).forEach((x) => {
       const w = ((L[x.emp] ??= {})[k] ??= { d: 0, h: 0 });
       if (!seen.has(x.emp)) { w.d++; seen.add(x.emp); }
-      w.h += Math.max(0, tm(x.e) - tm(x.s)) / 60;
+      w.h += workOf(x) / 60; // 休憩を除いた実働
     });
   });
   return L;
@@ -101,10 +129,12 @@ function fillDay(S, d, t, L, c, nz) {
   const clash = (id, s, e) => { for (const [o, [a, b]] of used) if (isNG(S, id, o) && s < b && a < e) return true; return false; };
   let unf = 0;
   for (const i of ord) {
-    const p = pos[i], len = (p.e - p.s) / 60; let b = null, bs = -1e18;
+    const p = pos[i], len = (p.e - p.s - breakLen(p.e - p.s)) / 60; let b = null, bs = -1e18;
+    if (!legalSpan(p.e - p.s)) { unf++; continue; } // 実働8時間を超える枠には入れない
     for (const m of p.c) {
       if (used.has(m.id) || clash(m.id, p.s, p.e)) continue;
       const w = loc[m.id] || L[m.id]?.[k] || { d: 0, h: 0 }, g = tgt(m, k, c), rd = g.d - w.d, rh = Math.max(0, g.h - w.h);
+      if ((w.h + len) * 60 > LAW_WEEK) continue; // 週40時間を超えない
       let sc = rd * 5 + Math.min(len, rh) * 0.6 - Math.max(0, len - rh) * 2 + Math.random() * nz;
       if (rd <= 0.25) sc -= 30;
       if (sc > bs) { bs = sc; b = m; }
@@ -136,9 +166,10 @@ export function gen(S, list, iters, fixed) {
     const sc = unf * 1000 + pen(S, L, c);
     if (sc < bs) { bs = sc; best = plan; }
   }
-  if (best) Object.assign(S.result, best);
+  if (best) { for (const d in best) fixBreaks(best[d]); Object.assign(S.result, best); }
   return best;
 }
+export const illegalSlots = (S) => S.tpls.flatMap((t) => arr(t.slots).filter((s) => !legalSpan(tm(s.e) - tm(s.s))).map((s) => `${t.name}の${s.label}（${sh(s.s)}–${sh(s.e)}）`));
 export const unfilled = (S, D) => D.reduce((n, d) => n + rowsOf(S, d).filter((r) => !r.emp).length, 0);
 
 /* ---------- 公開用の表 ---------- */
@@ -149,12 +180,12 @@ export function publishData(S) {
     rowsOf(S, d).forEach((x) => {
       if (!x.emp) return;
       const label = arr(tpl?.slots).find((s) => s.id === x.sl)?.label || '';
-      ((mine[x.emp] ??= { days: {} }).days[d] ??= []).push({ s: x.s, e: x.e, label });
+      ((mine[x.emp] ??= { days: {} }).days[d] ??= []).push({ s: x.s, e: x.e, label, ...(x.bs ? { bs: x.bs, be: x.be } : {}) });
     });
     exOf(S, d).forEach((x) => {
       const n = String(x.name || '').trim(); if (!n) return;
       const m = empByName(S, n);
-      if (m) ((mine[m.id] ??= { days: {} }).days[d] ??= []).push({ s: x.s, e: x.e, label: '研修', tr: true });
+      if (m) ((mine[m.id] ??= { days: {} }).days[d] ??= []).push({ s: x.s, e: x.e, label: '研修', tr: true, ...(x.bs ? { bs: x.bs, be: x.be } : {}) });
       if (!names.includes(n)) names.push(n);
     });
   });
@@ -163,8 +194,8 @@ export function publishData(S) {
     const row = {};
     D.forEach((d) => {
       const cells = [];
-      if (m) arr(mine[m.id]?.days[d]).forEach((x) => cells.push((x.tr ? '研' : '') + sh(x.s) + '-' + sh(x.e)));
-      else exOf(S, d).forEach((x) => { if (String(x.name || '').trim() === n) cells.push('研' + sh(x.s) + '-' + sh(x.e)); });
+      if (m) arr(mine[m.id]?.days[d]).forEach((x) => cells.push((x.tr ? '研' : '') + sh(x.s) + '-' + sh(x.e) + (x.bs ? `(休${sh(x.bs)}-${sh(x.be)})` : '')));
+      else exOf(S, d).forEach((x) => { if (String(x.name || '').trim() === n) cells.push('研' + sh(x.s) + '-' + sh(x.e) + (x.bs ? `(休${sh(x.bs)}-${sh(x.be)})` : '')); });
       if (cells.length) row[d] = cells.join(' / ');
     });
     table[i] = { name: n, days: row };

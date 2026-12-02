@@ -3,7 +3,7 @@
    PICTURE: 作業面そのもの（カレンダー、時間帯バー、日ごとのシフトカード）。
    COLOUR and TYPE: スチールの盤面・黒・白・警告の赤。数字は Inter Tight、和文は Noto Sans JP。
    LAYOUT: 黒いヘッダーとタブ、その直下に作業面。カードは幅に応じて折り返す。 */
-:root{--css-ver:'1.5.1';color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#21262b);--ink:light-dark(#111417,#eef1f3);--mut:light-dark(#56616b,#9aa5ae);--ln:light-dark(#c3cad0,#363d44);--red:#e8251a;--amb:light-dark(#a86f00,#f0b429);--ok:light-dark(#1d2329,#dfe5ea);--okt:light-dark(#fff,#111417);--soft:light-dark(#eef1f3,#1b1f23)}
+:root{--css-ver:'1.6.0';color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#21262b);--ink:light-dark(#111417,#eef1f3);--mut:light-dark(#56616b,#9aa5ae);--ln:light-dark(#c3cad0,#363d44);--red:#e8251a;--amb:light-dark(#a86f00,#f0b429);--ok:light-dark(#1d2329,#dfe5ea);--okt:light-dark(#fff,#111417);--soft:light-dark(#eef1f3,#1b1f23)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
@@ -147,3 +147,11 @@ header .who button{background:#1d2227;border-color:#3a4148;color:#fff;min-height
 .lst-ed{margin-top:10px;border-top:1px solid var(--ln);padding-top:6px}.lst-ed summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 .pos.free .lab b{color:var(--asg)}
 @media(max-width:600px){.gh,.gc,.gr{grid-template-columns:64px minmax(0,1fr)}.nm{font-size:12px}.cv span{font-size:0}.gl .bar{font-size:11px;padding:0 4px}}
+/* 休憩・法定 */
+.gl .bar .brk{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.75) 0 4px,rgba(255,255,255,.35) 4px 8px);pointer-events:none}
+.lg-brk{background:repeating-linear-gradient(135deg,var(--asg) 0 3px,#fff 3px 6px)}.lg-brs{background:color-mix(in srgb,var(--red) 35%,var(--amb))}
+.cv .brs{background:color-mix(in srgb,var(--red) 35%,var(--amb));color:#fff}
+.brl{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mut)}.brl span{margin-right:auto}
+.brl input[type=time]{min-height:36px;padding:4px;font-size:14px}
+td.law{font-size:12px;color:var(--mut);white-space:nowrap}td.law.bad{color:var(--red);font-weight:700}
+.brk-t{display:block;color:var(--mut);font-size:12px}

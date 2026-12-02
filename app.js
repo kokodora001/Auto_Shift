@@ -3,11 +3,11 @@
 //  見せる・見せないは画面で分けているが、本当の守りは
 //  database.rules.json（Firebase 側のルール）で行っている。
 // =============================================================
-import { LOGIC_VERSION, WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js?v=1.5.1';
-import { STORE_VERSION, createStore, isLocalMode, validId, normId, authMessage } from './store.js?v=1.5.1';
+import { LOGIC_VERSION, breakLen, workOf, legalSpan, fixBreaks, illegalSlots, LAW_DAY, LAW_WEEK, WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js?v=1.6.0';
+import { STORE_VERSION, createStore, isLocalMode, validId, normId, authMessage } from './store.js?v=1.6.0';
 
 // ★ 更新して push するたびに、ここと store.js・logic.js のバージョンを上げる
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 const $ = (s) => document.querySelector(s), app = $('#app');
 function showVersion() {
   // index.html が古いままでも表示できるよう、場所がなければ自分で作る
@@ -85,7 +85,7 @@ function startAdmin() {
       S.lock = st.lock || {};
     } else {
       const T = (name, sl) => ({ id: uid(), name, slots: sl.map(([label, s, e, n]) => ({ id: uid(), label, s, e, n })) });
-      S.tpls = [T('通常', [['早番', '09:00', '14:00', 1], ['中番', '12:00', '18:00', 1], ['遅番', '17:00', '22:00', 2]]), T('ロングあり', [['ロング', '10:00', '21:00', 1], ['早番', '09:00', '13:00', 1], ['遅番', '17:00', '22:00', 1]])];
+      S.tpls = [T('通常', [['早番', '09:00', '14:00', 1], ['中番', '12:00', '18:00', 1], ['遅番', '17:00', '22:00', 2]]), T('ロングあり', [['ロング', '10:00', '19:00', 1], ['早番', '09:00', '13:00', 1], ['遅番', '17:00', '22:00', 1]])];
       for (let w = 0; w < 7; w++) S.wk[w] = S.tpls.map((t) => t.id);
       saveState();
     }
@@ -97,7 +97,8 @@ const saveState = debounce(() => {
   B.set('admin/state', pure({ tpls: S.tpls, ng: S.ng, wk: S.wk, dayTpls: S.dayTpls, result: S.result, lock: S.lock })).catch((e) => { UI.msg = '保存できませんでした：' + authMessage(e); render(); });
 }, 500);
 const saveSettings = () => B.set('public/settings', { period: S.period, locked: S.locked, shareAll: S.shareAll }).catch((e) => { UI.msg = authMessage(e); render(); });
-const commitA = () => { saveState(); render(); };
+const commitA = () => { for (const d in S.result) fixBreaks(S.result[d]); saveState(); render(); };
+let curL = {}; // 週の実働（警告用）
 
 function vEmp() {
   const opt = S.emps.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
@@ -170,7 +171,7 @@ function vTpl() {
   <div class="tpls">${S.tpls.map((t) => `<div class="tpl"><div class="th"><input data-tn="${t.id}" value="${esc(t.name)}" aria-label="パターン名"><button class="x" data-del-tpl="${t.id}">${UI.arm === 't' + t.id ? '本当に削除' : '削除'}</button></div>
     <div class="tl" style="--h:${span / 60}">${t.slots.map((s) => `<div class="b ${tm(s.e) - tm(s.s) >= 480 ? 'lg' : ''}" style="margin-left:${pc(s.s)}%;width:${Math.max(4, pc(s.e) - pc(s.s))}%">${esc(s.label)} ×${esc(s.n)}</div>`).join('')}</div>
     <div class="rl"><span>${sh(fm(R0))}時</span><span>${sh(fm(R1))}時</span></div>
-    <table class="stack"><thead><tr><th>枠名</th><th>開始</th><th>終了</th><th>人数</th><th></th></tr></thead><tbody>${t.slots.map((s) => `<tr><td><input data-sf="${t.id}|${s.id}|label" value="${esc(s.label)}"></td><td><input type="time" step="900" data-sf="${t.id}|${s.id}|s" value="${esc(s.s)}"></td><td><input type="time" step="900" data-sf="${t.id}|${s.id}|e" value="${esc(s.e)}"></td><td><input type="number" min="0" max="20" data-sf="${t.id}|${s.id}|n" value="${esc(s.n)}" style="max-width:70px"></td><td><button class="x" data-del-slot="${t.id}|${s.id}" aria-label="枠を削除">×</button></td></tr>`).join('')}</tbody></table>
+    <table class="stack"><thead><tr><th>枠名</th><th>開始</th><th>終了</th><th>人数</th><th>実働</th><th></th></tr></thead><tbody>${t.slots.map((s) => `<tr><td><input data-sf="${t.id}|${s.id}|label" value="${esc(s.label)}"></td><td><input type="time" step="900" data-sf="${t.id}|${s.id}|s" value="${esc(s.s)}"></td><td><input type="time" step="900" data-sf="${t.id}|${s.id}|e" value="${esc(s.e)}"></td><td><input type="number" min="0" max="20" data-sf="${t.id}|${s.id}|n" value="${esc(s.n)}" style="max-width:70px"></td><td class="law ${legalSpan(tm(s.e) - tm(s.s)) ? '' : 'bad'}">${(() => { const sp = tm(s.e) - tm(s.s), b = breakLen(sp); return legalSpan(sp) ? `実働${r1((sp - b) / 60)}h${b ? '・休憩' + b + '分' : ''}` : '法定超え（拘束9時間まで）'; })()}</td><td><button class="x" data-del-slot="${t.id}|${s.id}" aria-label="枠を削除">×</button></td></tr>`).join('')}</tbody></table>
     <div class="bar2" style="margin-top:8px"><button class="ghost" data-add-slot="${t.id}">＋ 枠を追加</button><span class="hint" style="margin:0">延べ ${r1(t.slots.reduce((n, s) => n + ((tm(s.e) - tm(s.s)) / 60) * (+s.n || 0), 0))} 時間・${t.slots.reduce((n, s) => n + (+s.n || 0), 0)} 人</span></div></div>`).join('') || '<div class="card empty">パターンがありません。</div>'}</div>
   ${S.tpls.length ? `<section class="card" style="margin-top:16px"><h2>曜日ごとの候補</h2><p class="hint">どれにもチェックがない曜日は定休日として扱います。</p>
   <div class="scroll"><table><thead><tr><th>パターン</th>${W7.map((w) => `<th style="text-align:center">${WD[w]}</th>`).join('')}</tr></thead><tbody>${S.tpls.map((t) => `<tr><td>${esc(t.name)}</td>${W7.map((w) => `<td style="text-align:center"><input type="checkbox" data-wk="${t.id}|${w}" ${arr(S.wk[w]).includes(t.id) ? 'checked' : ''} aria-label="${WD[w]} ${esc(t.name)}"></td>`).join('')}</tr>`).join('')}</tbody></table></div></section>
@@ -182,12 +183,18 @@ function rowWarn(d, i, x, ents) {
   if (!x.emp) return '未割当';
   const w = [], [, m] = stat(S, x.emp, d, x.s, x.e); if (m) w.push(m);
   if (ents.filter((o) => o.emp === x.emp).length > 1) w.push('同じ日に重複');
+  if (ents.filter((o) => o.emp === x.emp).reduce((n, o) => n + workOf(o), 0) > LAW_DAY) w.push('実働8時間超え');
+  if ((curL[x.emp]?.[wk(d)]?.h || 0) * 60 > LAW_WEEK) w.push('週40時間超え');
   ents.forEach((o, j) => { if (j !== i && isNG(S, x.emp, o.emp) && ov(o, x)) w.push('NG：' + (empOf(S, o.emp)?.name || '')); });
   return w.join('・');
 }
+function brLine(key, d, i, x) {
+  if (!x.bs) return '';
+  return `<div class="brl"><span>休憩${x.bm ? '（手動）' : '（自動）'} 実働${r1(workOf(x) / 60)}h</span><input type="time" step="900" data-${key}="${d}|${i}|bs" value="${esc(x.bs)}" aria-label="休憩開始"><input type="time" step="900" data-${key}="${d}|${i}|be" value="${esc(x.be)}" aria-label="休憩終了"></div>`;
+}
 function vDay(d, L) {
   const r = S.result[d], cs = candTpls(S, d), lock = !!S.lock[d], tpl = S.tpls.find((t) => t.id === r?.tpl), k = wk(d), rows = r?.rows || [], ex = r?.ex || [];
-  const ents = [...rows.map((x) => ({ emp: x.emp, s: x.s, e: x.e })), ...ex.map((x) => ({ emp: empByName(S, x.name)?.id, s: x.s, e: x.e }))];
+  const ents = [...rows.map((x) => ({ emp: x.emp, s: x.s, e: x.e, bs: x.bs, be: x.be })), ...ex.map((x) => ({ emp: empByName(S, x.name)?.id, s: x.s, e: x.e, bs: x.bs, be: x.be }))];
   const rank = { '○': 0, '△': 1, '休': 3 }; let bad = 0;
   const rh = rows.map((x, i) => {
     const w = rowWarn(d, i, x, ents); if (w) bad++;
@@ -195,12 +202,12 @@ function vDay(d, L) {
     const op = S.emps.map((m) => { const [st] = stat(S, m.id, d, x.s, x.e), ng = ents.some((o, j) => j !== i && isNG(S, m.id, o.emp) && ov(o, x)), wl = L[m.id]?.[k] || { d: 0 }; return { r: rank[st] + (ng ? 4 : 0), h: `<option value="${esc(m.id)}" ${x.emp === m.id ? 'selected' : ''}>${st} ${esc(m.name)}${m.trainee ? '(研修)' : ''}　今週${wl.d}日${ng ? ' NG' : ''}</option>` }; }).sort((a, b) => a.r - b.r).map((o) => o.h).join('');
     const free = !x.sl, moved = sl && (sl.s !== x.s || sl.e !== x.e);
     return `<div class="pos ${free ? 'free' : ''}"><div class="lab"><b>${free ? '追加（ワークスケジュール外）' : esc(sl?.label || '枠')}</b>${free ? '' : `<span class="num">${sh(sl?.s || x.s)}–${sh(sl?.e || x.e)}${moved ? ' → 時間変更あり' : ''}</span>`}${w ? `<span class="w">${esc(w)}</span>` : ''}${free ? `<button class="x" data-delrow="${d}|${i}" style="margin-left:auto">削除</button>` : ''}</div>
-    <select data-pos="${d}|${i}" aria-label="担当者"><option value="">— 未割当 —</option>${op}</select><input type="time" step="900" data-pt="${d}|${i}|s" value="${esc(x.s)}" aria-label="開始"><input type="time" step="900" data-pt="${d}|${i}|e" value="${esc(x.e)}" aria-label="終了"></div>`;
+    <select data-pos="${d}|${i}" aria-label="担当者"><option value="">— 未割当 —</option>${op}</select><input type="time" step="900" data-pt="${d}|${i}|s" value="${esc(x.s)}" aria-label="開始"><input type="time" step="900" data-pt="${d}|${i}|e" value="${esc(x.e)}" aria-label="終了">${brLine('pb', d, i, x)}</div>`;
   }).join('');
   const xh = ex.map((x, j) => {
     const m = empByName(S, x.name), dup = m && rows.some((o) => o.emp === m.id);
     return `<div class="pos tr"><div class="lab"><span class="tag">研修</span><b>人数に含めない</b>${dup ? '<span class="w">通常枠と重複</span>' : ''}<button class="x" data-deltr="${d}|${j}" style="margin-left:auto">削除</button></div>
-    <input list="dl" data-xf="${d}|${j}|name" value="${esc(x.name)}" placeholder="名前（一覧から選ぶか入力）"><input type="time" step="900" data-xf="${d}|${j}|s" value="${esc(x.s)}" aria-label="開始"><input type="time" step="900" data-xf="${d}|${j}|e" value="${esc(x.e)}" aria-label="終了"></div>`;
+    <input list="dl" data-xf="${d}|${j}|name" value="${esc(x.name)}" placeholder="名前（一覧から選ぶか入力）"><input type="time" step="900" data-xf="${d}|${j}|s" value="${esc(x.s)}" aria-label="開始"><input type="time" step="900" data-xf="${d}|${j}|e" value="${esc(x.e)}" aria-label="終了">${brLine('xb', d, j, x)}</div>`;
   }).join('');
   const opts = `${tpl ? '' : '<option value="">—</option>'}${S.tpls.map((t) => `<option value="${t.id}" ${r?.tpl === t.id ? 'selected' : ''}>${esc(t.name)}${cs.includes(t) ? '' : '（候補外）'}</option>`).join('')}`;
   const body = !r ? `<p class="closed">${cs.length ? 'まだ生成していません。' : '候補なし（定休日）'}</p>` : !tpl && !ex.length ? '<p class="closed">候補なし（定休日）</p>' : rh;
@@ -213,7 +220,7 @@ function vDay(d, L) {
 /* ---- 1日のタイムライン（棒グラフ） ---- */
 function dayIssues(d) {
   const r = S.result[d]; if (!r) return 0; const rows = r.rows || [], ex = r.ex || [];
-  const ents = [...rows.map((x) => ({ emp: x.emp, s: x.s, e: x.e })), ...ex.map((x) => ({ emp: empByName(S, x.name)?.id, s: x.s, e: x.e }))];
+  const ents = [...rows.map((x) => ({ emp: x.emp, s: x.s, e: x.e, bs: x.bs, be: x.be })), ...ex.map((x) => ({ emp: empByName(S, x.name)?.id, s: x.s, e: x.e, bs: x.bs, be: x.be }))];
   return rows.filter((x, i) => rowWarn(d, i, x, ents)).length;
 }
 function gantt(d, L) {
@@ -221,12 +228,13 @@ function gantt(d, L) {
   const ts = [...(tpl?.slots || []).flatMap((s) => [s.s, s.e]), ...rows.flatMap((x) => [x.s, x.e]), ...ex.flatMap((x) => [x.s, x.e]), ...S.emps.flatMap((m) => { const a = S.avail[m.id]?.[d]; return a?.t === 'ok' ? [a.s, a.e] : []; })].map(tm);
   const R0 = Math.floor(Math.min(...ts, 540) / 60) * 60, R1 = Math.ceil(Math.max(...ts, 1320) / 60) * 60, span = R1 - R0;
   const pc = (m) => ((m - R0) / span) * 100, pos = (s, e) => `left:${pc(tm(s))}%;width:${Math.max(0.8, pc(tm(e)) - pc(tm(s)))}%`;
-  const ents = [...rows.map((x) => ({ emp: x.emp, s: x.s, e: x.e })), ...ex.map((x) => ({ emp: empByName(S, x.name)?.id, s: x.s, e: x.e }))];
+  const ents = [...rows.map((x) => ({ emp: x.emp, s: x.s, e: x.e, bs: x.bs, be: x.be })), ...ex.map((x) => ({ emp: empByName(S, x.name)?.id, s: x.s, e: x.e, bs: x.bs, be: x.be }))];
   // 人数（30分ごと）
   const cells = []; for (let b = R0; b < R1; b += 30) {
     const mid = b + 15, need = (tpl?.slots || []).reduce((n, s) => n + (tm(s.s) <= mid && tm(s.e) > mid ? +s.n || 0 : 0), 0);
-    const have = rows.filter((x) => x.emp && tm(x.s) <= mid && tm(x.e) > mid).length;
-    cells.push(`<span class="${have < need ? 'short' : have > need ? 'over' : need ? 'ok' : ''}" title="${sh(fm(b))}〜 必要${need}人・配置${have}人">${need || have ? have + '/' + need : ''}</span>`);
+    const on = rows.filter((x) => x.emp && tm(x.s) <= mid && tm(x.e) > mid), brk = on.filter((x) => x.bs && tm(x.bs) <= mid && tm(x.be) > mid).length, have = on.length - brk;
+    const cl = have >= need ? (have > need ? 'over' : need ? 'ok' : '') : have + brk >= need ? 'brs' : 'short';
+    cells.push(`<span class="${cl}" title="${sh(fm(b))}〜 必要${need}人・配置${have}人${brk ? `（休憩中${brk}人）` : ''}">${need || have ? have + '/' + need : ''}</span>`);
   }
   const hours = []; for (let h = R0; h <= R1; h += 60) hours.push(`<span style="left:${pc(h)}%">${h / 60}</span>`);
   // 行（人ごと）
@@ -236,7 +244,8 @@ function gantt(d, L) {
     const first = Math.min(...ri.map((i) => tm(rows[i].s)), ...xi.map((j) => tm(ex[j].s)), a?.t === 'ok' ? tm(a.s) : 9999);
     return { m, a, ri, xi, st, first };
   }).filter((p) => p.st < 2 || UI.showOff).sort((x, y) => x.st - y.st || x.first - y.first);
-  const bar = (kind, i, x, cls, label) => `<div class="bar ${cls}" data-kind="${kind}" data-i="${i}" style="${pos(x.s, x.e)}" title="${esc(label)} ${sh(x.s)}–${sh(x.e)}（ダブルクリックで外す）"><span>${sh(x.s)}–${sh(x.e)} ${esc(label)}</span></div>`;
+  const bar = (kind, i, x, cls, label) => { const sp = tm(x.e) - tm(x.s) || 1, brk = x.bs ? `<i class="brk" style="left:${((tm(x.bs) - tm(x.s)) / sp) * 100}%;width:${((tm(x.be) - tm(x.bs)) / sp) * 100}%"></i>` : '';
+    return `<div class="bar ${cls}" data-kind="${kind}" data-i="${i}" style="${pos(x.s, x.e)}" title="${esc(label)} ${sh(x.s)}–${sh(x.e)}${x.bs ? `　休憩 ${sh(x.bs)}–${sh(x.be)}` : ''}（ダブルクリックで外す）">${brk}<span>${sh(x.s)}–${sh(x.e)} ${esc(label)}</span></div>`; };
   const lane = (key, inner) => `<div class="gl" data-d="${d}" data-emp="${esc(key)}" data-r0="${R0}" data-r1="${R1}" style="--h:${span / 60}">${inner}</div>`;
   const rowsHtml = people.map(({ m, a, ri, xi, st }) => {
     const wl = L[m.id]?.[k] || { d: 0 };
@@ -247,7 +256,7 @@ function gantt(d, L) {
   }).join('');
   const others = ex.map((x, j) => (empByName(S, x.name) ? '' : `<div class="gr"><div class="nm">${esc(x.name || '（名前なし）')}<small>研修</small></div>${lane('', bar('ex', j, x, 'tr', '研修'))}</div>`)).join('');
   const offN = S.emps.length - people.filter((p) => p.st < 2).length;
-  return `<div class="gw"><div class="legend"><span><i class="lg-asg"></i>採用</span><span><i class="lg-av"></i>希望（出勤可）</span><span><i class="lg-tr"></i>研修</span><span><i class="lg-out"></i>希望外・NG</span><span class="cvl"><i class="lg-short"></i>人数不足</span></div>
+  return `<div class="gw"><div class="legend"><span><i class="lg-asg"></i>採用</span><span><i class="lg-av"></i>希望（出勤可）</span><span><i class="lg-tr"></i>研修</span><span><i class="lg-out"></i>希望外・NG</span><span><i class="lg-brk"></i>休憩</span><span class="cvl"><i class="lg-short"></i>人数不足</span><span><i class="lg-brs"></i>休憩中で不足</span></div>
   <div class="gh"><div></div><div class="t">${hours.join('')}</div></div>
   <div class="gc"><div class="nm">人数<small>配置/必要</small></div><div class="cv">${cells.join('')}</div></div>
   ${rowsHtml}${others}
@@ -264,10 +273,12 @@ function vSum(c, L) {
 function vShift() {
   if (!S.emps.length || !S.tpls.length) return '<div class="card empty">従業員とワークスケジュールを登録すると、ここでシフトを作れます。</div>';
   const c = ctx(S), L = baseLoad(S, new Set(), c), D = c.D, unf = unfilled(S, D), has = D.some((d) => S.result[d]), lk = D.filter((d) => S.lock[d]).length;
+  curL = L; const bad = illegalSlots(S);
   if (!D.includes(UI.day)) UI.day = D.find((d) => dayIssues(d)) || D[0];
   return `<section class="card"><div class="bar2" style="justify-content:space-between"><div class="bar2"><button class="pri" id="gen">${has ? '自動生成し直す' : '自動生成する'}</button>${lk ? `<button class="ghost" id="unlockAll">固定を解除（${lk}日）</button>` : ''}<span class="hint" style="margin:0">${esc(UI.msg)}</span></div>
   ${has ? `<div class="bar2"><span>未割当</span><span class="big ${unf ? 'bad' : ''}">${unf}</span><span>枠</span></div>` : ''}</div>
-  <p class="hint" style="margin-bottom:0">${S.locked ? '' : '<b class="bad">希望の受付中です。</b>締め切ってから作ると、途中で希望が変わる心配がありません（設定タブ）。'}候補の中から、出勤できる人で一番埋まるワークスケジュールを日ごとに選び、契約の日数・時間に近づくよう割り当てます。手で直した日は自動で「固定」になり、生成し直しても変わりません。作り終えたら「公開・一覧」から従業員に公開します。</p></section>
+  ${bad.length ? `<p class="err">法定（実働8時間）を超える枠があるため、自動生成では誰も入れません：${esc(bad.join('、'))}。ワークスケジュールで拘束9時間以内にしてください。</p>` : ''}
+  <p class="hint" style="margin-bottom:0">労働基準法に合わせ、1日の実働8時間・週40時間を超えないように作り、実働6時間を超える勤務には45分、8時間を超える勤務には60分の休憩を自動で入れます（休憩は他の人と重ならないようにずらします）。${S.locked ? '' : '<b class="bad">希望の受付中です。</b>締め切ってから作ると、途中で希望が変わる心配がありません（設定タブ）。'}候補の中から、出勤できる人で一番埋まるワークスケジュールを日ごとに選び、契約の日数・時間に近づくよう割り当てます。手で直した日は自動で「固定」になり、生成し直しても変わりません。作り終えたら「公開・一覧」から従業員に公開します。</p></section>
   ${has ? vSum(c, L) : ''}
   <div class="dstrip">${D.map((d) => { const n = dayIssues(d); return `<button data-day="${d}" aria-current="${d === UI.day}" class="${S.lock[d] ? 'lk' : ''}"><b>${md(d)}</b><small class="${dow(d) === 0 ? 'su' : ''}">${WD[dow(d)]}</small>${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div>
   <div class="bar2 dnav"><button class="ghost" data-dstep="-1">← 前の日</button><button class="ghost" data-dstep="1">次の日 →</button><span class="hint" style="margin:0">赤い数字は直したほうがよい枠の数です</span></div>
@@ -374,7 +385,7 @@ function vMine() {
   const per = m?.period || all?.period, D = per ? dates(per) : [];
   const myDays = D.filter((d) => arr(m?.days?.[d]).length);
   return `<section class="card"><h2>あなたのシフト</h2><p class="hint">公開日時 ${fmtAt(m?.at || all?.at)}</p>
-  ${myDays.length ? `<ul class="mylist">${myDays.map((d) => `<li><b class="n">${md(d)}<small class="${dow(d) === 0 ? 'su' : ''}">(${WD[dow(d)]})</small></b>${arr(m.days[d]).map((x) => `<span>${x.tr ? '<span class="tag">研修</span> ' : esc(x.label || '') + ' '}<b class="n">${sh(x.s)}–${sh(x.e)}</b></span>`).join('')}</li>`).join('')}</ul>` : '<p class="empty">この期間のシフトはありません。</p>'}</section>
+  ${myDays.length ? `<ul class="mylist">${myDays.map((d) => `<li><b class="n">${md(d)}<small class="${dow(d) === 0 ? 'su' : ''}">(${WD[dow(d)]})</small></b>${arr(m.days[d]).map((x) => `<span>${x.tr ? '<span class="tag">研修</span> ' : esc(x.label || '') + ' '}<b class="n">${sh(x.s)}–${sh(x.e)}</b>${x.bs ? `<small class="brk-t">休憩 ${sh(x.bs)}–${sh(x.be)}</small>` : ''}</span>`).join('')}</li>`).join('')}</ul>` : '<p class="empty">この期間のシフトはありません。</p>'}</section>
   ${all ? `<section class="card"><h2>全員のシフト</h2><div class="scroll"><table class="lst"><thead><tr><th>名前</th>${D.map((d) => `<th>${md(d)}<br>${WD[dow(d)]}</th>`).join('')}</tr></thead><tbody>
   ${arr(all.table).map((r) => `<tr class="${r.name === name ? 'me' : ''}"><td>${esc(r.name)}</td>${D.map((d) => `<td>${esc(r.days?.[d] || '').replace(/ \/ /g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}`;
 }
@@ -485,7 +496,7 @@ document.addEventListener('click', async (ev) => {
   if (ds.resetDc) { delete S.dayTpls[ds.resetDc]; return commitA(); }
   if (t.id === 'gen') {
     const list = dates(S.period).filter((d) => !S.lock[d]); t.textContent = '生成中…'; t.disabled = true;
-    setTimeout(() => { gen(S, list, Math.max(40, Math.min(300, Math.floor(9000 / (list.length || 1))))); const u = unfilled(S, dates(S.period)); UI.msg = `${list.length}日分を生成しました${S.emps.some((e) => e.trainee) ? '（研修中の人は対象外）' : ''}。${u ? '埋まらない枠は、出勤できる人がいない時間帯です。' : ''}`; commitA(); }, 30);
+    setTimeout(() => { gen(S, list, Math.max(40, Math.min(300, Math.floor(9000 / (list.length || 1))))); const u = unfilled(S, dates(S.period)); UI.msg = `${list.length}日分を生成しました${S.emps.some((e) => e.trainee) ? '（研修中の人は対象外）' : ''}。${u ? '埋まらない枠は、出勤できる人がいないか、法定時間を超えてしまう枠です。' : ''}`; commitA(); }, 30);
     return;
   }
   if (t.id === 'unlockAll') { S.lock = {}; return commitA(); }
@@ -534,6 +545,7 @@ document.addEventListener('change', (ev) => {
   if (ds.lock) { if (t.checked) S.lock[ds.lock] = true; else delete S.lock[ds.lock]; return commitA(); }
   if (ds.pos) { const [d, i] = ds.pos.split('|'); S.result[d].rows[+i].emp = t.value || null; S.lock[d] = true; return commitA(); }
   if (ds.pt) { const [d, i, k] = ds.pt.split('|'); if (t.value) S.result[d].rows[+i][k] = t.value; S.lock[d] = true; return commitA(); }
+  if (ds.pb || ds.xb) { const [d, i, k] = (ds.pb || ds.xb).split('|'), x = ds.pb ? S.result[d].rows[+i] : S.result[d].ex[+i]; if (t.value) { x[k] = t.value; x.bm = true; } if (tm(x.be) <= tm(x.bs)) delete x.bm; S.lock[d] = true; return commitA(); }
   if (ds.xf) { const [d, j, k] = ds.xf.split('|'); S.result[d].ex[+j][k] = k === 'name' ? t.value.trim() : t.value; return commitA(); }
 });
 
