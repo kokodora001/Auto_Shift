@@ -3,7 +3,7 @@
    PICTURE: 作業面そのもの（カレンダー、時間帯バー、日ごとのシフトカード）。
    COLOUR and TYPE: スチールの盤面・黒・白・警告の赤。数字は Inter Tight、和文は Noto Sans JP。
    LAYOUT: 黒いヘッダーとタブ、その直下に作業面。カードは幅に応じて折り返す。 */
-:root{--css-ver:'1.6.0';color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#21262b);--ink:light-dark(#111417,#eef1f3);--mut:light-dark(#56616b,#9aa5ae);--ln:light-dark(#c3cad0,#363d44);--red:#e8251a;--amb:light-dark(#a86f00,#f0b429);--ok:light-dark(#1d2329,#dfe5ea);--okt:light-dark(#fff,#111417);--soft:light-dark(#eef1f3,#1b1f23)}
+:root{--css-ver:'2.0.0';color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#21262b);--ink:light-dark(#111417,#eef1f3);--mut:light-dark(#56616b,#9aa5ae);--ln:light-dark(#c3cad0,#363d44);--red:#e8251a;--amb:light-dark(#a86f00,#f0b429);--ok:light-dark(#1d2329,#dfe5ea);--okt:light-dark(#fff,#111417);--soft:light-dark(#eef1f3,#1b1f23)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
@@ -155,3 +155,56 @@ header .who button{background:#1d2227;border-color:#3a4148;color:#fff;min-height
 .brl input[type=time]{min-height:36px;padding:4px;font-size:14px}
 td.law{font-size:12px;color:var(--mut);white-space:nowrap}td.law.bad{color:var(--red);font-weight:700}
 .brk-t{display:block;color:var(--mut);font-size:12px}
+/* ===== v2 ===== */
+nav button{position:relative}nav .dot{position:absolute;top:8px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--red)}
+.tag.ok-t{background:var(--ink);color:var(--bg)}.tag.warn-t{background:var(--red);color:#fff}.tag.dark-t{background:var(--mut);color:#fff}
+.tag{display:inline-block;background:var(--soft);color:var(--mut);border:1px solid var(--ln);line-height:1.6}
+.tag.ok-t,.tag.warn-t,.tag.dark-t{border-color:transparent}
+.pbig{font:700 clamp(24px,3.6vw,34px)/1.15 "Inter Tight","Noto Sans JP",sans-serif;margin:2px 0 6px}.pbig small{font-size:.5em;color:var(--mut);margin:0 4px 0 2px;font-weight:500}
+.hero{padding-bottom:10px}.ptitle{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:flex-start}
+.pedit summary{cursor:pointer;color:var(--mut);font-size:14px;min-height:44px;display:flex;align-items:center;justify-content:flex-end}.pedit[open]{flex-basis:100%}
+.steps{list-style:none;margin:12px 0 4px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:860px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps li{display:flex;gap:12px;background:var(--soft);border:1px solid var(--ln);border-radius:12px;padding:14px}
+.steps li.cur{background:var(--pn);border:2px solid var(--ink);box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.steps .sn{flex:none;width:32px;height:32px;border-radius:50%;background:var(--ln);color:var(--ink);font:700 16px/32px "Inter Tight";text-align:center}
+.steps li.cur .sn{background:var(--red);color:#fff}.steps li.done .sn{background:var(--ink);color:var(--bg)}
+.steps h3{font-size:18px;margin:4px 0 6px}.steps p{margin:0 0 8px;font-size:14px}.sb{flex:1}
+.big2{font-size:26px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.chip-b{min-height:32px;padding:2px 10px;border-radius:99px;font-size:13px;background:var(--pn)}
+.nextp{margin-top:12px;border-top:1px solid var(--ln);padding-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.nextp p{margin:0}
+.setupc .todo{display:flex;flex-direction:column;align-items:flex-start;text-align:start;width:100%;margin-top:8px;background:var(--soft);padding:12px 14px}.todo b{font-size:16px}.todo span{font-size:13px;color:var(--mut);font-weight:400}
+.addbox{border:1px solid var(--ln);border-radius:10px;padding:4px 14px 10px;margin:10px 0 14px;background:var(--soft)}.addbox summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.staff td.st{white-space:nowrap}
+/* 希望入力 */
+.brush{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:8px;position:sticky;top:0;z-index:3;background:var(--pn);padding:8px 0}
+.bl{font-size:13px;color:var(--mut);font-weight:700}
+.chipset{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tchip{min-height:40px;padding:6px 12px;border-radius:99px;font:600 15px "Inter Tight","Noto Sans JP",sans-serif;background:var(--pn)}
+.tchip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.brush .tm input{min-height:40px}
+.cal .ch.sa{color:#2456c9}.mx th.su{color:var(--red)}.mx th.sa{color:#2456c9}
+.cc{min-height:62px}.cc b{font-size:15px}
+.cc.off{background:color-mix(in srgb,var(--red) 10%,var(--pn));color:var(--red);border-color:color-mix(in srgb,var(--red) 25%,var(--ln))}
+.cc.off span{font-weight:500}
+.cc.ok{background:var(--ok);color:var(--okt)}
+.cc.same{box-shadow:inset 0 0 0 3px var(--red)}
+.avfoot{margin-top:10px}
+.req2{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.mx tr.sel td{outline:2px solid var(--ink);outline-offset:-2px}
+.mx td.off{background:color-mix(in srgb,var(--red) 18%,transparent)}
+.lnk2{background:none;border:0;padding:4px 0;min-height:32px;font:inherit;font-size:13px;text-align:start;cursor:pointer;color:var(--ink)}
+.lst .lnk2{font-size:13px;text-align:center;width:100%}
+/* シフト */
+.warn-line{color:var(--red);margin:8px 0 0}
+details.law{margin-top:6px}details.law summary{cursor:pointer;font-size:13px;color:var(--mut);min-height:32px;display:flex;align-items:center}
+.dstrip button.nores b{color:var(--mut)}.dstrip small.sa{color:#2456c9}
+/* 従業員 */
+.shead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.shead .pbig small{font-size:.5em;color:var(--red);margin-left:8px}
+.pwnote{background:var(--red);color:#fff}.pwnote button{background:#fff;color:var(--red);border-color:#fff}
+.mylist li.nx{background:var(--ink);color:var(--bg)}.mylist li.nx small,.mylist li.nx .brk-t{color:inherit;opacity:.8}
+.mylist li.past{opacity:.55}
+.lst th.td{background:var(--ink);color:var(--bg)}
+.save-line{margin-top:8px}
+@media(max-width:600px){.brush{gap:6px}.tchip{min-height:36px;padding:4px 10px;font-size:14px}.cc{min-height:50px}.cc span{font-size:11px}.steps li{padding:12px}}

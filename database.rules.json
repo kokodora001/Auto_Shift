@@ -30,9 +30,15 @@
             ".validate": "newData.child('t').val() === 'off' || (newData.child('t').val() === 'ok' && newData.child('s').isString() && newData.child('e').isString())"
           }
         },
-        "note": { ".validate": "newData.isString() && newData.val().length <= 300" },
-        "updatedAt": { ".validate": "newData.isNumber()" },
-        "$other": { ".validate": false }
+        "note": {
+          ".validate": "newData.isString() && newData.val().length <= 300"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "admin": {
@@ -52,6 +58,19 @@
       "mine": {
         "$uid": {
           ".read": "auth != null && auth.uid === $uid && root.child('staff').child($uid).exists()"
+        }
+      }
+    },
+    "prefs": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).exists()",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && root.child('staff').child($uid).exists()",
+        "pwSet": {
+          ".validate": "newData.isBoolean()"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

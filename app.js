@@ -1,22 +1,17 @@
 // =============================================================
-//  画面（ログイン / 従業員画面 / 管理者画面）
+//  画面（ログイン / 従業員画面 / 管理者画面）  v2
 //  見せる・見せないは画面で分けているが、本当の守りは
 //  database.rules.json（Firebase 側のルール）で行っている。
 // =============================================================
-import { LOGIC_VERSION, breakLen, workOf, legalSpan, fixBreaks, illegalSlots, LAW_DAY, LAW_WEEK, WD, esc, tm, fm, sh, r1, uid, pd, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js?v=1.6.0';
-import { STORE_VERSION, createStore, isLocalMode, validId, normId, authMessage } from './store.js?v=1.6.0';
+import { LOGIC_VERSION, breakLen, workOf, legalSpan, fixBreaks, illegalSlots, LAW_DAY, LAW_WEEK, WD, esc, tm, fm, sh, r1, uid, pd, iso, dow, md, wk, arr, keep, defPeriod, dates, weeks, empOf, isNG, ov, candIds, candTpls, stat, rowsOf, exOf, empByName, ctx, tgt, baseLoad, gen, unfilled, publishData } from './logic.js?v=2.0.0';
+import { STORE_VERSION, MIN_PW, createStore, isLocalMode, validId, normId, authMessage } from './store.js?v=2.0.0';
 
-// ★ 更新して push するたびに、ここと store.js・logic.js のバージョンを上げる
-const VERSION = '1.6.0';
+// ★ 更新して push するたびに、ここと store.js・logic.js・style.css・index.html のバージョンを上げる
+const VERSION = '2.0.0';
 const $ = (s) => document.querySelector(s), app = $('#app');
 function showVersion() {
-  // index.html が古いままでも表示できるよう、場所がなければ自分で作る
   let el = $('#ver');
-  if (!el) {
-    el = document.createElement('span'); el.id = 'ver'; el.className = 'ver';
-    const who = $('#who');
-    if (who) who.parentNode.insertBefore(el, who); else document.body.prepend(el);
-  }
+  if (!el) { el = document.createElement('span'); el.id = 'ver'; el.className = 'ver'; const who = $('#who'); if (who) who.parentNode.insertBefore(el, who); else document.body.prepend(el); }
   const css = getComputedStyle(document.documentElement).getPropertyValue('--css-ver').replace(/['"\s]/g, '') || 'なし';
   const html = (document.querySelector('script[type=module][src*="app.js"]')?.getAttribute('src') || '').split('v=')[1] || 'なし';
   const ok = [STORE_VERSION, LOGIC_VERSION, css, html].every((v) => v === VERSION);
@@ -26,13 +21,16 @@ function showVersion() {
 }
 showVersion();
 addEventListener('load', showVersion);
+
 let B = null, me = null, subs = [], S = null, P = null, busy = false;
-const UI = { tab: null, avEmp: null, mode: 'ok', bs: '09:00', be: '17:00', msg: '', arm: '', flash: '', saveState: '' };
-const ADMIN_TABS = [['emp', '従業員'], ['av', '希望の確認'], ['tpl', 'ワークスケジュール'], ['shift', 'シフト作成・調整'], ['pub', '公開・一覧'], ['set', '設定']];
-const STAFF_TABS = [['req', '希望を出す'], ['mine', '確定シフト'], ['pw', 'パスワード']];
+const UI = { tab: null, avEmp: null, bs: '09:00', be: '17:00', msg: '', arm: '', flash: '', saveState: '', day: null, view: 'day', showOff: false, listOpen: false, testMsg: '' };
+const ADMIN_TABS = [['home', 'ホーム'], ['shift', 'シフト'], ['req', '希望'], ['staff', 'スタッフ'], ['tpl', 'ワークスケジュール'], ['set', '設定']];
+const STAFF_TABS = [['req', '希望を出す'], ['shift', 'シフト'], ['pw', 'パスワード']];
 const fmtAt = (t) => (t ? new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const mdw = (d) => `${md(d)}(${WD[dow(d)]})`;
 const debounce = (fn, ms) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; };
 const pure = (v) => JSON.parse(JSON.stringify(v ?? null));
+const today = () => { const n = new Date(); return iso(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())); };
 
 /* ================= ログイン・振り分け ================= */
 function unsubAll() { subs.forEach((f) => { try { f(); } catch {} }); subs = []; }
@@ -47,31 +45,31 @@ async function route(user) {
   if (s) { me = { uid: user.uid, role: 'staff', loginId: s.loginId }; return startStaff(); }
   me = { uid: user.uid, role: 'none' }; render();
 }
-
 function vLogin(ownerSet) {
   return `<section class="login">
   <h1>シフト</h1><p class="hint">従業員番号とパスワードでログインしてください。</p>
   <form id="fLogin" class="col"><label>従業員番号<input name="lid" inputmode="numeric" pattern="[0-9０-９]*" autocomplete="username" required></label>
   <label>パスワード<input name="pw" type="password" autocomplete="current-password" required></label>
   <button class="pri">ログイン</button><p class="err" id="loginErr"></p></form>
-  ${ownerSet ? '' : `<details class="setup" ${UI.flash === 'setup' ? 'open' : ''}><summary>はじめて使う：管理者アカウントを作る</summary>
+  ${ownerSet ? '' : `<details class="setup"><summary>はじめて使う：管理者アカウントを作る</summary>
     <p class="hint">最初に作った1人だけが管理者になれます。公開したらすぐに作ってください。</p>
     <form id="fSetup" class="col"><label>管理者の従業員番号（数字）<input name="lid" inputmode="numeric" pattern="[0-9０-９]*" autocomplete="username" required></label>
-    <label>パスワード（6文字以上）<input name="pw" type="password" autocomplete="new-password" required></label>
+    <label>パスワード（${MIN_PW}文字以上）<input name="pw" type="password" autocomplete="new-password" required minlength="${MIN_PW}"></label>
     <label>パスワード（確認）<input name="pw2" type="password" autocomplete="new-password" required></label>
     <button class="dark">管理者として登録</button><p class="err" id="setupErr"></p></form></details>`}
   </section>`;
 }
 
-/* ================= 管理者 ================= */
+/* ================= 管理者：データ ================= */
 function startAdmin() {
-  S = { period: defPeriod(), locked: false, shareAll: true, emps: [], avail: {}, notes: {}, admins: [], ownerUid: null, ng: [], tpls: [], wk: {}, dayTpls: {}, result: {}, lock: {}, pubAt: null, loaded: false };
-  UI.tab = (() => { try { return localStorage.getItem('autoshift-tab') || 'emp'; } catch { return 'emp'; } })();
-  if (!ADMIN_TABS.some(([k]) => k === UI.tab)) UI.tab = 'emp';
+  S = { period: defPeriod(), locked: false, shareAll: true, deadline: '', emps: [], avail: {}, notes: {}, prefs: {}, admins: [], ownerUid: null, ng: [], tpls: [], wk: {}, dayTpls: {}, result: {}, lock: {}, pubAt: null, editedAt: 0, loaded: false };
+  UI.tab = (() => { try { return localStorage.getItem('autoshift-tab') || 'home'; } catch { return 'home'; } })();
+  if (!ADMIN_TABS.some(([k]) => k === UI.tab)) UI.tab = 'home';
   const err = (e) => { UI.msg = authMessage(e); render(); };
-  subs.push(B.on('staff', (v) => { S.emps = Object.entries(v || {}).map(([id, x]) => ({ id, ...x, wDays: +x.wDays || 0, wHours: +x.wHours || 0, trainee: !!x.trainee })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); render(); }, err));
+  subs.push(B.on('staff', (v) => { S.emps = Object.entries(v || {}).map(([id, x]) => ({ id, ...x, wDays: +x.wDays || 0, wHours: +x.wHours || 0, trainee: !!x.trainee })).sort((a, b) => String(a.loginId).localeCompare(String(b.loginId), 'ja', { numeric: true })); render(); }, err));
   subs.push(B.on('avail', (v) => { S.avail = {}; S.notes = {}; for (const [id, x] of Object.entries(v || {})) { S.avail[id] = x.days || {}; S.notes[id] = { note: x.note || '', at: x.updatedAt || 0 }; } if (!drag) render(); }, err));
-  subs.push(B.on('public/settings', (v) => { if (v) { S.period = v.period || S.period; S.locked = !!v.locked; S.shareAll = v.shareAll !== false; } render(); }, err));
+  subs.push(B.on('prefs', (v) => { S.prefs = v || {}; render(); }, () => {}));
+  subs.push(B.on('public/settings', (v) => { if (v) { S.period = v.period || S.period; S.locked = !!v.locked; S.shareAll = v.shareAll !== false; S.deadline = v.deadline || ''; } render(); }, err));
   subs.push(B.on('admins', (v) => { S.admins = Object.entries(v || {}).map(([id, x]) => ({ id, ...x })); render(); }, err));
   subs.push(B.on('owner', (v) => { S.ownerUid = v; }));
   subs.push(B.on('published/at', (v) => { S.pubAt = v; render(); }));
@@ -82,84 +80,148 @@ function startAdmin() {
       for (let w = 0; w < 7; w++) S.wk[w] = arr(st.wk?.[w]);
       S.dayTpls = Object.fromEntries(Object.entries(st.dayTpls || {}).map(([d, a]) => [d, arr(a)]));
       S.result = Object.fromEntries(Object.entries(st.result || {}).map(([d, r]) => [d, { tpl: r.tpl || '-', rows: arr(r.rows).map((x) => ({ ...x, emp: x.emp || null })), ex: arr(r.ex) }]));
-      S.lock = st.lock || {};
+      S.lock = st.lock || {}; S.editedAt = st.editedAt || 0;
     } else {
       const T = (name, sl) => ({ id: uid(), name, slots: sl.map(([label, s, e, n]) => ({ id: uid(), label, s, e, n })) });
       S.tpls = [T('通常', [['早番', '09:00', '14:00', 1], ['中番', '12:00', '18:00', 1], ['遅番', '17:00', '22:00', 2]]), T('ロングあり', [['ロング', '10:00', '19:00', 1], ['早番', '09:00', '13:00', 1], ['遅番', '17:00', '22:00', 1]])];
       for (let w = 0; w < 7; w++) S.wk[w] = S.tpls.map((t) => t.id);
-      saveState();
+      saveState(); saveSettings();
     }
     S.loaded = true; render();
   }).catch(err);
 }
 const saveState = debounce(() => {
   if (!S) return;
-  B.set('admin/state', pure({ tpls: S.tpls, ng: S.ng, wk: S.wk, dayTpls: S.dayTpls, result: S.result, lock: S.lock })).catch((e) => { UI.msg = '保存できませんでした：' + authMessage(e); render(); });
+  B.set('admin/state', pure({ tpls: S.tpls, ng: S.ng, wk: S.wk, dayTpls: S.dayTpls, result: S.result, lock: S.lock, editedAt: S.editedAt })).catch((e) => { UI.msg = '保存できませんでした：' + authMessage(e); render(); });
 }, 500);
-const saveSettings = () => B.set('public/settings', { period: S.period, locked: S.locked, shareAll: S.shareAll }).catch((e) => { UI.msg = authMessage(e); render(); });
-const commitA = () => { for (const d in S.result) fixBreaks(S.result[d]); saveState(); render(); };
+// 従業員の希望入力で選べる時間（ワークスケジュールの枠から作る）
+function presets() {
+  const seen = new Set(), out = [];
+  const add = (s, e) => { const k = s + '-' + e; if (s && e && tm(e) > tm(s) && !seen.has(k)) { seen.add(k); out.push({ s, e }); } };
+  S.tpls.forEach((t) => { t.slots.forEach((s) => add(s.s, s.e)); });
+  const all = S.tpls.flatMap((t) => t.slots); if (all.length) add(fm(Math.min(...all.map((s) => tm(s.s)))), fm(Math.max(...all.map((s) => tm(s.e)))));
+  return out.sort((a, b) => tm(a.s) - tm(b.s) || tm(a.e) - tm(b.e)).slice(0, 8);
+}
+const saveSettings = () => B.set('public/settings', pure({ period: S.period, locked: S.locked, shareAll: S.shareAll, deadline: S.deadline || null, presets: presets() })).catch((e) => { UI.msg = authMessage(e); render(); });
+const saveSettingsSoon = debounce(saveSettings, 800);
+const commitA = (tplChanged) => { for (const d in S.result) fixBreaks(S.result[d]); S.editedAt = Date.now(); saveState(); if (tplChanged) saveSettingsSoon(); render(); };
 let curL = {}; // 週の実働（警告用）
+const dirty = () => !!S.editedAt && (!S.pubAt || S.editedAt > S.pubAt);
+async function publish() {
+  const { mine, table } = publishData(S), at = Date.now(), M = {};
+  S.emps.forEach((e) => { M[e.id] = { period: S.period, at, days: mine[e.id]?.days || {} }; });
+  try { await B.set('published', pure({ at, all: S.shareAll ? { period: S.period, at, table } : null, mine: M })); UI.flash = '公開しました。従業員の「シフト」画面に表示されます。'; } catch (e) { UI.flash = '公開できませんでした：' + authMessage(e); }
+  render();
+}
+function runGen() {
+  const list = dates(S.period).filter((d) => !S.lock[d]);
+  gen(S, list, Math.max(40, Math.min(300, Math.floor(9000 / (list.length || 1)))));
+  const u = unfilled(S, dates(S.period));
+  UI.msg = `${list.length}日分を自動で作りました${S.emps.some((e) => e.trainee) ? '（研修中の人は対象外）' : ''}。${u ? `埋まらない枠が${u}あります（出勤できる人がいないか、法定時間を超えてしまう枠）。` : ''}`;
+  UI.day = null; commitA();
+}
 
-function vEmp() {
+/* ================= 管理者：ホーム ================= */
+function vHome() {
+  const D = dates(S.period), c = ctx(S), sub = S.emps.filter((e) => S.notes[e.id]?.at), notSub = S.emps.filter((e) => !S.notes[e.id]?.at);
+  const has = D.some((d) => S.result[d]), unf = unfilled(S, D); curL = baseLoad(S, new Set(), c);
+  const issues = D.reduce((n, d) => n + dayIssues(d), 0), bad = illegalSlots(S);
+  const step = !S.locked ? 1 : !has ? 2 : dirty() || !S.pubAt ? 3 : 4;
+  const setup = [];
+  if (!S.emps.length) setup.push(['staff', 'スタッフを登録する', '名前・従業員番号・契約を登録すると、その人がログインして希望を出せるようになります。']);
+  if (!S.tpls.length) setup.push(['tpl', 'ワークスケジュールを作る', '時間帯ごとに何人必要かを決めます。']);
+  const nextP = (() => { const len = D.length, s = pd(S.period.end) + 864e5; const st = iso(s), sm = new Date(s); const firstOfMonth = sm.getUTCDate() === 1 && new Date(pd(S.period.start)).getUTCDate() === 1; return { start: st, end: firstOfMonth ? iso(Date.UTC(sm.getUTCFullYear(), sm.getUTCMonth() + 1, 0)) : iso(s + (len - 1) * 864e5) }; })();
+  return `${setup.length ? `<section class="card setupc"><h2>はじめに</h2>${setup.map(([t, h, p]) => `<button class="todo" data-tab="${t}"><b>${h}</b><span>${p}</span></button>`).join('')}</section>` : ''}
+  <section class="card hero">
+   <div class="ptitle"><div><p class="hint" style="margin:0">今のシフト期間</p><h2 class="pbig">${md(S.period.start)}<small>(${WD[dow(S.period.start)]})</small> 〜 ${md(S.period.end)}<small>(${WD[dow(S.period.end)]})</small></h2></div>
+   <details class="pedit"><summary>期間・期限を変える</summary><div class="row"><label>開始日<input type="date" id="ps" value="${esc(S.period.start)}"></label><label>終了日<input type="date" id="pe" value="${esc(S.period.end)}"></label><label>希望の提出期限<input type="date" id="dline" value="${esc(S.deadline)}"></label></div></details></div>
+   <ol class="steps">
+    <li class="${step === 1 ? 'cur' : 'done'}"><div class="sn">1</div><div class="sb"><h3>希望を集める</h3>
+      <p><b class="n big2">${sub.length}</b> / ${S.emps.length}人が提出${S.deadline ? `　・提出期限 ${mdw(S.deadline)}` : ''}${S.locked ? '　<span class="tag dark-t">締切済み</span>' : '　<span class="tag ok-t">受付中</span>'}</p>
+      ${notSub.length && !S.locked ? `<p class="chips">未提出：${notSub.map((e) => `<button class="chip-b" data-goreq="${esc(e.id)}">${esc(e.name)}</button>`).join('')}</p>` : ''}
+      <div class="bar2">${S.locked ? `<button class="ghost" id="unlock">受付を再開する</button>` : `<button class="${step === 1 ? 'pri' : 'dark'}" id="lockNow">受付を締め切る</button>`}<button class="ghost" data-tab="req">希望を見る</button></div></div></li>
+    <li class="${step === 2 ? 'cur' : step > 2 ? 'done' : ''}"><div class="sn">2</div><div class="sb"><h3>シフトを作る</h3>
+      ${has ? `<p>未割当 <b class="n big2 ${unf ? 'bad' : ''}">${unf}</b> 枠・要確認 <b class="n ${issues ? 'bad' : ''}">${issues}</b> 件</p>` : '<p>まだ作っていません。締め切ったあとに自動で作ると、途中で希望が変わる心配がありません。</p>'}
+      ${bad.length ? `<p class="err">法定（実働8時間）を超える枠：${esc(bad.join('、'))}</p>` : ''}
+      <div class="bar2">${has ? '<button class="dark" data-tab="shift">シフトを開いて調整</button>' : `<button class="${step === 2 ? 'pri' : 'dark'}" id="genHome" ${S.emps.length && S.tpls.length ? '' : 'disabled'}>自動で作る</button>`}</div></div></li>
+    <li class="${step === 3 ? 'cur' : step > 3 ? 'done' : ''}"><div class="sn">3</div><div class="sb"><h3>公開する</h3>
+      <p>${S.pubAt ? `公開済み（${fmtAt(S.pubAt)}）${dirty() ? '　<span class="tag warn-t">公開後に変更あり</span>' : ''}` : 'まだ公開していません。'}</p>
+      <div class="bar2"><button class="${step === 3 ? 'pri' : 'ghost'}" id="publish" ${has ? '' : 'disabled'}>${S.pubAt ? '今の内容で公開し直す' : '公開する'}</button></div></div></li>
+   </ol>
+   ${UI.flash ? `<p class="ok-msg">${esc(UI.flash)}</p>` : ''}
+   ${step === 4 ? `<div class="nextp"><p>このシフトは公開済みです。次の期間（${mdw(nextP.start)}〜${mdw(nextP.end)}）の希望集めを始めますか？</p><button class="dark" id="nextPeriod" data-s="${nextP.start}" data-e="${nextP.end}">${UI.arm === 'next' ? '本当に次の期間へ進む' : '次の期間へ進む'}</button></div>` : ''}
+  </section>`;
+}
+
+/* ================= 管理者：スタッフ ================= */
+function vStaff() {
   const opt = S.emps.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
-  return `<div class="grid2"><section class="card"><h2>従業員</h2>
-  <p class="hint">追加すると、従業員番号でログインできるアカウントが作られます。従業員番号と初期パスワードを本人に伝えてください。研修中の人は自動生成の対象外で、シフト調整画面で研修として追加できます。</p>
-  <form id="fEmp" class="row" style="margin-bottom:14px" autocomplete="off">
+  return `<section class="card"><div class="bar2" style="justify-content:space-between"><h2>スタッフ（${S.emps.length}人）</h2></div>
+  <details class="addbox" ${S.emps.length ? '' : 'open'}><summary>＋ スタッフを追加</summary>
+  <form id="fEmp" class="row" autocomplete="off">
    <label style="flex:1 1 120px">名前<input name="n" required placeholder="例：山田"></label>
    <label style="flex:1 1 110px">従業員番号<input name="lid" required placeholder="例：1001" inputmode="numeric" pattern="[0-9０-９]*"></label>
-   <label style="flex:1 1 130px">初期パスワード<input name="pw" required minlength="6" placeholder="6文字以上" autocomplete="new-password"></label>
+   <label style="flex:1 1 130px">初期パスワード<input name="pw" required minlength="${MIN_PW}" placeholder="例：誕生日 0315" autocomplete="new-password"></label>
    <label>週の日数<input name="d" type="number" min="0" max="7" step="0.5" value="3"></label>
-   <label>週の時間<input name="h" type="number" min="0" max="60" step="0.5" value="20"></label>
+   <label>週の時間<input name="h" type="number" min="0" max="40" step="0.5" value="20"></label>
    <label class="chk"><input type="checkbox" name="t">研修中</label><button class="dark" ${busy ? 'disabled' : ''}>追加</button></form>
-  ${UI.flash && UI.flash !== 'setup' ? `<p class="ok-msg">${esc(UI.flash)}</p>` : ''}
-  ${S.emps.length ? `<table class="stack"><thead><tr><th>名前</th><th>従業員番号</th><th>週の日数</th><th>週の時間</th><th>研修中</th><th></th></tr></thead><tbody>${S.emps.map((e) => `<tr>
-   <td><input data-e="${esc(e.id)}|name" value="${esc(e.name)}"></td><td class="num">${esc(e.loginId)}${e.test ? ' <span class="tag">テスト</span>' : ''}</td>
-   <td><input type="number" min="0" max="7" step="0.5" data-e="${esc(e.id)}|wDays" value="${esc(e.wDays)}"></td>
-   <td><input type="number" min="0" max="60" step="0.5" data-e="${esc(e.id)}|wHours" value="${esc(e.wHours)}"></td>
-   <td><input type="checkbox" data-e="${esc(e.id)}|trainee" ${e.trainee ? 'checked' : ''}></td>
+  <p class="hint">追加すると、従業員番号と初期パスワードでログインできるようになります。本人には最初のログインでパスワードを変えるよう案内が出ます。研修中の人は自動作成の対象外で、シフト画面で研修として追加します。</p></details>
+  ${UI.flash ? `<p class="ok-msg">${esc(UI.flash)}</p>` : ''}
+  ${S.emps.length ? `<table class="stack staff"><thead><tr><th>番号</th><th>名前</th><th>週の日数</th><th>週の時間</th><th>研修中</th><th>状態</th><th></th></tr></thead><tbody>${S.emps.map((e) => `<tr>
+   <td class="num">${esc(e.loginId)}${e.test ? ' <span class="tag">テスト</span>' : ''}</td>
+   <td><input data-e="${esc(e.id)}|name" value="${esc(e.name)}" aria-label="名前"></td>
+   <td><input type="number" min="0" max="7" step="0.5" data-e="${esc(e.id)}|wDays" value="${esc(e.wDays)}" aria-label="週の日数"></td>
+   <td><input type="number" min="0" max="40" step="0.5" data-e="${esc(e.id)}|wHours" value="${esc(e.wHours)}" aria-label="週の時間"></td>
+   <td><input type="checkbox" data-e="${esc(e.id)}|trainee" ${e.trainee ? 'checked' : ''} aria-label="研修中"></td>
+   <td class="st">${S.notes[e.id]?.at ? '<span class="tag ok-t">希望提出済</span>' : '<span class="tag">希望未提出</span>'}${S.prefs[e.id]?.pwSet ? '' : ' <span class="tag warn-t">初期パスワード</span>'}</td>
    <td><button class="x" data-del-emp="${esc(e.id)}">${UI.arm === 'e' + e.id ? '本当に削除' : '削除'}</button></td></tr>`).join('')}</tbody></table>
-   <p class="hint">パスワードを忘れた人は、本人の「パスワード」画面では変えられないため、Firebaseコンソールの Authentication から再設定してください（README参照）。</p>` : '<p class="empty">まだ従業員がいません。</p>'}
-  </section><section class="card"><h2>一緒にしない組み合わせ</h2><p class="hint">管理者にしか見えません。登録した2人は、同じ日に時間が重なる枠へ自動で入れません。</p>
+   <p class="hint">パスワードを忘れた人は、ここで削除 → Firebase コンソールでアカウント削除 → 同じ番号で追加し直してください（README参照）。</p>` : ''}
+  </section>
+  <section class="card"><h2>一緒にしない組み合わせ</h2><p class="hint">管理者にしか見えません。登録した2人は、同じ日に時間が重なる枠へ自動で入れません。</p>
   <div class="row"><label style="flex:1">1人目<select id="ngA">${opt}</select></label><label style="flex:1">2人目<select id="ngB">${opt}</select></label><button class="dark" id="addNg">追加</button></div>
-  <div style="margin-top:10px">${S.ng.map((p, i) => `<span class="pill">${esc(empOf(S, p[0])?.name || '（削除済み）')} × ${esc(empOf(S, p[1])?.name || '（削除済み）')}<button class="x" data-del-ng="${i}" aria-label="削除">×</button></span>`).join('') || '<p class="hint">まだありません。</p>'}</div></section></div>`;
+  <div style="margin-top:10px">${S.ng.map((p, i) => `<span class="pill">${esc(empOf(S, p[0])?.name || '（削除済み）')} × ${esc(empOf(S, p[1])?.name || '（削除済み）')}<button class="x" data-del-ng="${i}" aria-label="削除">×</button></span>`).join('') || '<p class="hint">まだありません。</p>'}</div></section>`;
 }
 
-/* ---- 希望カレンダー（管理者・従業員で共用） ---- */
-let paintTarget = null, onPaintEnd = null, canPaint = false;
+/* ================= 希望カレンダー（管理者・従業員で共用） ================= */
+// 塗る時間を選び、日付をタップ。同じ時間の日をもう一度タップすると希望休に戻る。
+let paintTarget = null, onPaintEnd = null;
 function avCell(days, d) {
-  const a = days?.[d], ok = a?.t === 'ok', c = ok ? 'ok' : 'off', l = ok ? `${sh(a.s)}–${sh(a.e)}` : '希望休';
-  return `<div class="cc ${c}" data-date="${d}"><b>${md(d)}</b><span>${l}</span></div>`;
+  const a = days?.[d], ok = a?.t === 'ok', same = ok && a.s === UI.bs && a.e === UI.be;
+  return `<div class="cc ${ok ? 'ok' : 'off'} ${same ? 'same' : ''}" data-date="${d}" role="button" tabindex="0"><b>${md(d).split('/')[1]}</b><span>${ok ? `${sh(a.s)}–${sh(a.e)}` : '休'}</span></div>`;
 }
-function avTools(extra = '') {
-  const M = [['ok', '出勤可'], ['off', '希望休'], ['pick', 'スポイト']];
-  return `<div class="tools">${extra}<div class="seg">${M.map(([k, l]) => `<button data-mode="${k}" class="${k === 'off' ? 'offm' : ''}" aria-pressed="${UI.mode === k}">${l}</button>`).join('')}</div>
-  <span class="tm"><input type="time" step="900" id="bs" value="${UI.bs}" aria-label="開始"> 〜 <input type="time" step="900" id="be" value="${UI.be}" aria-label="終了"></span>
-  <button id="applyAll" class="ghost">全日に適用</button><button id="clearAv" class="ghost">${UI.arm === 'clr' ? '本当に全部休みにする' : 'すべて希望休に戻す'}</button></div>
-  <p class="hint">何も入れていない日は<b>希望休</b>になります。出勤できる日だけ、時間を決めて「出勤可」で塗ってください（なぞると連続で塗れます）。曜日名を押すとその曜日すべてに同じ時間をコピー。スポイトで入力済みの日を押すと、その時間を拾って他の日に塗れます。</p>`;
+function brushBar(presetList, days) {
+  const used = new Map();
+  Object.values(days || {}).forEach((a) => { if (a?.t === 'ok') used.set(a.s + '-' + a.e, a); });
+  const list = [...presetList.map((p) => ({ ...p, k: p.s + '-' + p.e }))];
+  used.forEach((a, k) => { if (!list.some((p) => p.k === k)) list.push({ s: a.s, e: a.e, k }); });
+  const cur = UI.bs + '-' + UI.be;
+  return `<div class="brush"><span class="bl">入れる時間</span><div class="chipset">${list.map((p) => `<button class="tchip" data-brush="${p.s}|${p.e}" aria-pressed="${p.k === cur}">${sh(p.s)}–${sh(p.e)}</button>`).join('')}
+  <span class="tm"><input type="time" step="900" id="bs" value="${UI.bs}" aria-label="開始"><span>〜</span><input type="time" step="900" id="be" value="${UI.be}" aria-label="終了"></span></div></div>`;
 }
 function avCal(period, days, editable) {
-  return `<div class="cal ${editable ? 'paint' : ''}">${[1, 2, 3, 4, 5, 6, 0].map((w) => editable ? `<button class="ch ${w === 0 ? 'su' : ''}" data-dow="${w}">${WD[w]}</button>` : `<div class="ch ${w === 0 ? 'su' : ''}">${WD[w]}</div>`).join('')}${weeks(period).flat().map((d) => (d ? avCell(days, d) : '<div class="cc blank"></div>')).join('')}</div>`;
+  const W7 = [1, 2, 3, 4, 5, 6, 0];
+  return `<div class="cal ${editable ? 'paint' : ''}">${W7.map((w) => (editable ? `<button class="ch ${w === 0 ? 'su' : w === 6 ? 'sa' : ''}" data-dow="${w}" title="${WD[w]}曜日をまとめて">${WD[w]}</button>` : `<div class="ch ${w === 0 ? 'su' : w === 6 ? 'sa' : ''}">${WD[w]}</div>`)).join('')}${weeks(period).flat().map((d) => (d ? avCell(days, d) : '<div class="cc blank"></div>')).join('')}</div>`;
 }
-function paint(d) {
-  const a = paintTarget(); if (!a) return;
-  if (UI.mode === 'pick') { const v = a[d]; if (v?.t === 'ok') { UI.bs = v.s; UI.be = v.e; UI.mode = 'ok'; render(); } return; }
-  if (UI.mode === 'ok') { if (tm(UI.be) <= tm(UI.bs)) return; a[d] = { t: 'ok', s: UI.bs, e: UI.be }; }
-  else delete a[d]; // 希望休 = 何も入れない
-  const el = app.querySelector(`.paint [data-date="${d}"]`); if (el) el.outerHTML = avCell(a, d);
+const brushHint = '<p class="hint">時間を選んで、出勤できる日をタップ（なぞると続けて入ります）。同じ時間の日をもう一度タップすると「休」に戻ります。曜日名を押すとその曜日をまとめて切り替えます。何も入れていない日は<b>希望休</b>です。</p>';
+function avTools(period) {
+  return `<div class="bar2 avfoot"><button class="ghost" id="applyAll">すべての日をこの時間に</button><button class="ghost" id="clearAv">${UI.arm === 'clr' ? '本当に全部休みにする' : '全部「休」に戻す'}</button></div>`;
 }
+function paintSet(a, d, act) { if (act === 'set') { if (tm(UI.be) <= tm(UI.bs)) return; a[d] = { t: 'ok', s: UI.bs, e: UI.be }; } else delete a[d]; const el = app.querySelector(`.paint [data-date="${d}"]`); if (el) el.outerHTML = avCell(a, d); }
+const actFor = (a, d) => (a[d]?.t === 'ok' && a[d].s === UI.bs && a[d].e === UI.be ? 'clear' : 'set');
 
-function vAv() {
-  if (!S.emps.length) return '<div class="card empty">先に「従業員」タブで従業員を登録してください。</div>';
+/* ================= 管理者：希望 ================= */
+function vReqA() {
+  if (!S.emps.length) return '<div class="card empty">先に「スタッフ」でスタッフを登録してください。</div>';
   if (!empOf(S, UI.avEmp)) UI.avEmp = S.emps[0].id;
-  const D = dates(S.period), n = S.notes[UI.avEmp];
-  const sel = `<select id="avEmp" style="width:auto;font-weight:700">${S.emps.map((e) => `<option value="${esc(e.id)}" ${e.id === UI.avEmp ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>`;
-  return `<section class="card"><p class="hint">従業員が自分の画面から出した希望がここに届きます。電話などで聞いた分は、ここから代わりに入力できます。</p>
-  ${avTools(sel)}
-  ${n?.note || n?.at ? `<p class="memo"><b>本人のメモ</b> ${esc(n.note || '（なし）')}<small>最終更新 ${fmtAt(n.at)}</small></p>` : '<p class="memo"><small>まだ希望が提出されていません</small></p>'}
-  ${avCal(S.period, S.avail[UI.avEmp], true)}</section>
-  <section class="card"><h2>全員の提出状況</h2><p class="hint">黒＝出勤可、赤＝希望休（何も入力していない日も希望休です）。「未提出」の人は全日が希望休の扱いになります。</p>
-  <div class="scroll"><table class="mx"><thead><tr><th>名前</th><th>更新</th>${D.map((d) => `<th>${md(d).split('/')[1]}<br>${WD[dow(d)]}</th>`).join('')}</tr></thead><tbody>
-  ${S.emps.map((e) => `<tr><td>${esc(e.name)}</td><td class="at">${S.notes[e.id]?.at ? fmtAt(S.notes[e.id].at) : '未提出'}</td>${D.map((d) => { const a = S.avail[e.id]?.[d]; return `<td class="${a?.t === 'ok' ? 'ok' : 'off'}" title="${a?.t === 'ok' ? esc(a.s + '-' + a.e) : a?.t === 'off' ? '希望休' : ''}"></td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+  const D = dates(S.period), n = S.notes[UI.avEmp], e = empOf(S, UI.avEmp), ok = D.filter((d) => S.avail[UI.avEmp]?.[d]?.t === 'ok').length;
+  return `<div class="grid2 req2"><section class="card"><h2>${esc(e.name)}さんの希望</h2>
+  <p class="hint">${n?.at ? `最終更新 ${fmtAt(n.at)}` : 'まだ提出されていません（全日が希望休の扱い）'}　・出勤可 <b>${ok}</b>日 / 契約 週${esc(e.wDays)}日・${esc(e.wHours)}h</p>
+  ${n?.note ? `<p class="memo"><b>本人のメモ</b> ${esc(n.note)}</p>` : ''}
+  <p class="hint">電話などで聞いた分は、ここから代わりに入力できます。</p>
+  ${brushBar(presets(), S.avail[UI.avEmp])}${brushHint}${avCal(S.period, S.avail[UI.avEmp], true)}${avTools()}</section>
+  <section class="card"><h2>提出状況</h2><p class="hint">名前を押すと左に表示します。黒＝出勤可、赤＝希望休。</p>
+  <div class="scroll"><table class="mx"><thead><tr><th>名前</th>${D.map((d) => `<th class="${dow(d) === 0 ? 'su' : dow(d) === 6 ? 'sa' : ''}">${md(d).split('/')[1]}<br>${WD[dow(d)]}</th>`).join('')}</tr></thead><tbody>
+  ${S.emps.map((m) => `<tr class="${m.id === UI.avEmp ? 'sel' : ''}"><td><button class="lnk2" data-avemp="${esc(m.id)}">${esc(m.name)}${S.notes[m.id]?.at ? '' : ' <span class="tag">未提出</span>'}</button></td>${D.map((d) => { const a = S.avail[m.id]?.[d]; return `<td class="${a?.t === 'ok' ? 'ok' : 'off'}" title="${a?.t === 'ok' ? esc(a.s + '-' + a.e) : '希望休'}"></td>`; }).join('')}</tr>`).join('')}</tbody></table></div></section></div>`;
 }
 
 function vTpl() {
@@ -270,48 +332,55 @@ function vSum(c, L) {
   return `<section class="card"><h2>契約との比較</h2><p class="hint">赤＝契約より多い、黄＝少ない。週の途中で期間が切れる週は、日数に合わせて目標を按分しています。</p><div class="scroll"><table class="sum"><thead><tr><th>名前</th><th>契約</th>${ks.map((k) => `<th>${md(k)}の週</th>`).join('')}<th>期間合計</th></tr></thead><tbody>
   ${E.map((e) => { const T = { d: 0, h: 0 }, W = { d: 0, h: 0 }; const cs = ks.map((k) => { const w = L[e.id]?.[k] || { d: 0, h: 0 }, t = tgt(e, k, c); T.d += t.d; T.h += t.h; W.d += w.d; W.h += w.h; return cell(w, t, e.trainee); }).join(''); return `<tr><td>${esc(e.name)}${e.trainee ? ' <span class="tag">研修</span>' : ''}</td><td class="num">週${esc(e.wDays)}日 ${esc(e.wHours)}h</td>${cs}${cell(W, T, e.trainee)}</tr>`; }).join('')}</tbody></table></div></section>`;
 }
-function vShift() {
-  if (!S.emps.length || !S.tpls.length) return '<div class="card empty">従業員とワークスケジュールを登録すると、ここでシフトを作れます。</div>';
+
+/* ================= 管理者：シフト ================= */
+function vShiftA() {
+  if (!S.emps.length || !S.tpls.length) return '<div class="card empty">スタッフとワークスケジュールを登録すると、ここでシフトを作れます。</div>';
   const c = ctx(S), L = baseLoad(S, new Set(), c), D = c.D, unf = unfilled(S, D), has = D.some((d) => S.result[d]), lk = D.filter((d) => S.lock[d]).length;
   curL = L; const bad = illegalSlots(S);
   if (!D.includes(UI.day)) UI.day = D.find((d) => dayIssues(d)) || D[0];
-  return `<section class="card"><div class="bar2" style="justify-content:space-between"><div class="bar2"><button class="pri" id="gen">${has ? '自動生成し直す' : '自動生成する'}</button>${lk ? `<button class="ghost" id="unlockAll">固定を解除（${lk}日）</button>` : ''}<span class="hint" style="margin:0">${esc(UI.msg)}</span></div>
-  ${has ? `<div class="bar2"><span>未割当</span><span class="big ${unf ? 'bad' : ''}">${unf}</span><span>枠</span></div>` : ''}</div>
-  ${bad.length ? `<p class="err">法定（実働8時間）を超える枠があるため、自動生成では誰も入れません：${esc(bad.join('、'))}。ワークスケジュールで拘束9時間以内にしてください。</p>` : ''}
-  <p class="hint" style="margin-bottom:0">労働基準法に合わせ、1日の実働8時間・週40時間を超えないように作り、実働6時間を超える勤務には45分、8時間を超える勤務には60分の休憩を自動で入れます（休憩は他の人と重ならないようにずらします）。${S.locked ? '' : '<b class="bad">希望の受付中です。</b>締め切ってから作ると、途中で希望が変わる心配がありません（設定タブ）。'}候補の中から、出勤できる人で一番埋まるワークスケジュールを日ごとに選び、契約の日数・時間に近づくよう割り当てます。手で直した日は自動で「固定」になり、生成し直しても変わりません。作り終えたら「公開・一覧」から従業員に公開します。</p></section>
-  ${has ? vSum(c, L) : ''}
-  <div class="dstrip">${D.map((d) => { const n = dayIssues(d); return `<button data-day="${d}" aria-current="${d === UI.day}" class="${S.lock[d] ? 'lk' : ''}"><b>${md(d)}</b><small class="${dow(d) === 0 ? 'su' : ''}">${WD[dow(d)]}</small>${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div>
-  <div class="bar2 dnav"><button class="ghost" data-dstep="-1">← 前の日</button><button class="ghost" data-dstep="1">次の日 →</button><span class="hint" style="margin:0">赤い数字は直したほうがよい枠の数です</span></div>
-  <div class="vday">${vDay(UI.day, L)}</div>`;
+  const tool = `<section class="card sticky-tools"><div class="bar2" style="justify-content:space-between">
+   <div class="bar2"><button class="${has ? 'dark' : 'pri'}" id="gen">${has ? '自動で作り直す' : '自動で作る'}</button>${lk ? `<button class="ghost" id="unlockAll">固定を解除（${lk}日）</button>` : ''}
+   <div class="seg"><button data-view="day" aria-pressed="${UI.view === 'day'}">日ごと</button><button data-view="table" aria-pressed="${UI.view === 'table'}">一覧表</button></div></div>
+   <div class="bar2">${has ? `<span>未割当</span><span class="big ${unf ? 'bad' : ''}">${unf}</span><span>枠</span>` : ''}<button class="${has && dirty() ? 'pri' : 'ghost'}" id="publish" ${has ? '' : 'disabled'}>${S.pubAt ? (dirty() ? '変更を公開する' : '公開済み') : '公開する'}</button></div></div>
+   ${UI.msg ? `<p class="hint" style="margin:8px 0 0">${esc(UI.msg)}</p>` : ''}${UI.flash ? `<p class="ok-msg" style="margin:8px 0 0">${esc(UI.flash)}</p>` : ''}
+   ${bad.length ? `<p class="err">法定（実働8時間）を超える枠があるため、自動では誰も入れません：${esc(bad.join('、'))}。ワークスケジュールで拘束9時間以内にしてください。</p>` : ''}
+   ${S.locked ? '' : '<p class="hint warn-line">希望の受付中です。締め切ってから作ると、途中で希望が変わる心配がありません（ホーム）。</p>'}
+   <details class="law"><summary>自動で作るときの決まり</summary><p class="hint">候補のワークスケジュールから、出勤できる人で一番埋まるものを日ごとに選び、契約の日数・時間に近づくよう割り当てます。1日の実働8時間・週40時間を超えないようにし、実働6時間を超える勤務には45分、8時間を超える勤務には60分の休憩を、他の人と重ならないようにずらして入れます。手で直した日は「固定」になり、作り直しても変わりません。</p></details></section>`;
+  if (UI.view === 'table') return tool + vTable(c, L);
+  return `${tool}
+  <div class="dstrip">${D.map((d) => { const n = dayIssues(d), r = S.result[d]; return `<button data-day="${d}" aria-current="${d === UI.day}" class="${S.lock[d] ? 'lk' : ''} ${r ? '' : 'nores'}"><b>${md(d)}</b><small class="${dow(d) === 0 ? 'su' : dow(d) === 6 ? 'sa' : ''}">${WD[dow(d)]}</small>${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div>
+  <div class="vday">${vDay(UI.day, L)}</div>
+  <div class="bar2 dnav"><button class="ghost" data-dstep="-1">← 前の日</button><button class="ghost" data-dstep="1">次の日 →</button><span class="hint" style="margin:0">日付の赤い数字は、直したほうがよい枠の数です</span></div>`;
 }
-function vPub() {
-  const D = dates(S.period), { table } = publishData(S);
-  return `<section class="card"><div class="bar2" style="justify-content:space-between"><div><h2>従業員への公開</h2><p class="hint" style="margin:0">公開すると、従業員の「確定シフト」画面に表示されます。${S.shareAll ? '全員分の表と、本人のシフトを見せます。' : '本人のシフトだけを見せます。'}（設定タブで変更）<br>最後に公開した日時：<b>${fmtAt(S.pubAt)}</b></p></div>
-  <div class="bar2"><button class="pri" id="publish">${S.pubAt ? '今の内容で公開し直す' : 'この内容で公開する'}</button>${S.pubAt ? `<button class="ghost" id="unpublish">${UI.arm === 'unpub' ? '本当に取り下げる' : '公開を取り下げる'}</button>` : ''}</div></div>${UI.flash && UI.flash !== 'setup' ? `<p class="ok-msg">${esc(UI.flash)}</p>` : ''}</section>
-  <section class="card"><div class="bar2" style="justify-content:space-between"><h2>シフト一覧表</h2><button class="dark" id="cpTsv">表をコピー（Excelに貼り付け）</button></div>
-  <div class="scroll"><table class="lst"><thead><tr><th>名前</th>${D.map((d) => `<th>${md(d)}<br>${WD[dow(d)]}</th>`).join('')}</tr></thead><tbody>
+function vTable(c, L) {
+  const D = c.D, { table } = publishData(S);
+  return `<section class="card"><div class="bar2" style="justify-content:space-between"><h2>シフト一覧表</h2><button class="dark" id="cpTsv">表をコピー（Excelに貼り付け）</button></div>
+  <p class="hint">日付を押すと、その日の調整画面に移ります。</p>
+  <div class="scroll"><table class="lst"><thead><tr><th>名前</th>${D.map((d) => `<th><button class="lnk2" data-day="${d}" data-view="day">${md(d)}<br>${WD[dow(d)]}</button></th>`).join('')}</tr></thead><tbody>
   ${table.map((r) => `<tr><td>${esc(r.name)}</td>${D.map((d) => `<td class="${String(r.days[d] || '').includes('研') ? 't' : ''}">${esc(r.days[d] || '').replace(/ \/ /g, '<br>')}</td>`).join('')}</tr>`).join('')}
-  <tr><td>未割当</td>${D.map((d) => { const n = rowsOf(S, d).filter((x) => !x.emp).length; return `<td class="${n ? 'bad' : ''}">${n || ''}</td>`; }).join('')}</tr></tbody></table></div><textarea id="io" class="hide" aria-label="コピー用"></textarea><p class="hint" id="ioMsg"></p></section>`;
+  <tr><td>未割当</td>${D.map((d) => { const n = rowsOf(S, d).filter((x) => !x.emp).length; return `<td class="${n ? 'bad' : ''}">${n || ''}</td>`; }).join('')}</tr></tbody></table></div><textarea id="io" class="hide" aria-label="コピー用"></textarea><p class="hint" id="ioMsg"></p></section>
+  ${vSum(c, L)}`;
 }
-function vPw() {
-  return `<section class="card narrow"><h2>パスワードの変更</h2><form id="fPw" class="col"><label>今のパスワード<input name="cur" type="password" autocomplete="current-password" required></label>
-  <label>新しいパスワード（6文字以上）<input name="pw" type="password" autocomplete="new-password" required minlength="6"></label><label>新しいパスワード（確認）<input name="pw2" type="password" autocomplete="new-password" required></label>
-  <button class="dark">変更する</button><p class="err" id="pwErr"></p></form></section>`;
-}
+
+/* ================= 管理者：設定 ================= */
 function vSet() {
-  return `<div class="grid2"><section class="card"><h2>対象期間と受付</h2>
-  <div class="row"><label>開始日<input type="date" id="ps" value="${esc(S.period.start)}"></label><label>終了日<input type="date" id="pe" value="${esc(S.period.end)}"></label></div>
-  <label class="chk"><input type="checkbox" id="locked" ${S.locked ? 'checked' : ''}>希望の受付を締め切る（従業員は見るだけになります）</label>
-  <label class="chk"><input type="checkbox" id="shareAll" ${S.shareAll ? 'checked' : ''}>公開するとき、全員分の表も見せる</label>
-  <p class="hint">期間を変えると、従業員の希望入力画面のカレンダーも切り替わります。前の期間の希望は残ります。</p></section>
+  return `<div class="grid2"><section class="card"><h2>公開の仕方</h2>
+  <label class="chk"><input type="checkbox" id="shareAll" ${S.shareAll ? 'checked' : ''}>公開するとき、全員分の表も見せる（オフにすると本人のシフトだけ）</label></section>
   <section class="card"><h2>管理者</h2><p class="hint">管理者は希望・契約・一緒にしない組み合わせなど、すべてを見て編集できます。</p>
-  ${S.admins.map((a) => `<span class="pill">${esc(a.loginId)}${a.id === S.ownerUid ? '（最初の管理者）' : ''}${a.id !== S.ownerUid && a.id !== me.uid ? `<button class="x" data-del-admin="${esc(a.id)}">${UI.arm === 'a' + a.id ? '本当に外す' : '外す'}</button>` : ''}</span>`).join('')}
-  <form id="fAdmin" class="row" style="margin-top:12px" autocomplete="off"><label style="flex:1">従業員番号<input name="lid" required inputmode="numeric" pattern="[0-9０-９]*"></label><label style="flex:1">初期パスワード<input name="pw" required minlength="6" autocomplete="new-password"></label><button class="dark">管理者を追加</button></form><p class="err" id="adminErr"></p></section></div>
+  ${S.admins.map((a) => `<span class="pill">${esc(a.loginId)}${a.id === S.ownerUid ? '（最初の管理者）' : ''}${a.id === me.uid ? '（あなた）' : ''}${a.id !== S.ownerUid && a.id !== me.uid ? `<button class="x" data-del-admin="${esc(a.id)}">${UI.arm === 'a' + a.id ? '本当に外す' : '外す'}</button>` : ''}</span>`).join('')}
+  <form id="fAdmin" class="row" style="margin-top:12px" autocomplete="off"><label style="flex:1">従業員番号<input name="lid" required inputmode="numeric" pattern="[0-9０-９]*"></label><label style="flex:1">初期パスワード<input name="pw" required minlength="${MIN_PW}" autocomplete="new-password"></label><button class="dark">管理者を追加</button></form><p class="err" id="adminErr"></p></section></div>
+  <div class="grid2">${vPw()}
   <section class="card"><h2>テストデータ</h2>
-  <p class="hint">動作確認用に、テスト従業員${TEST.length}人（従業員番号 ${TEST_BASE + 1}〜${TEST_BASE + TEST.length}、パスワードはすべて <b class="n">${TEST_PW}</b>）を、今の対象期間の希望と「一緒にしない組み合わせ」1組付きで登録します。この番号とパスワードでログインすれば、従業員側の画面も確認できます。名前には「テスト」が付き、「テストデータを消す」でまとめて削除できます。</p>
-  <div class="bar2"><button class="dark" id="addTest" ${busy ? 'disabled' : ''}>${S.emps.some((e) => e.test) ? 'テストデータを入れ直す' : 'テストデータを入れる'}</button>${S.emps.some((e) => e.test) ? `<button class="ghost" id="delTest" style="color:var(--red)">${UI.arm === 'deltest' ? '本当に消す' : 'テストデータを消す'}</button>` : ''}<span class="hint" style="margin:0" id="testMsg">${esc(UI.testMsg || '')}</span></div></section>
-  ${vPw()}`;
+  <p class="hint">動作確認用に、テスト従業員${TEST.length}人（従業員番号 ${TEST_BASE + 1}〜${TEST_BASE + TEST.length}、パスワードはすべて <b class="n">${TEST_PW}</b>）を、今の期間の希望と「一緒にしない組み合わせ」1組付きで登録します。この番号でログインすると従業員側の画面も確認できます。本番で使う前に必ず消してください。</p>
+  <div class="bar2"><button class="dark" id="addTest" ${busy ? 'disabled' : ''}>${S.emps.some((e) => e.test) ? 'テストデータを入れ直す' : 'テストデータを入れる'}</button>${S.emps.some((e) => e.test) ? `<button class="ghost" id="delTest" style="color:var(--red)">${UI.arm === 'deltest' ? '本当に消す' : 'テストデータを消す'}</button>` : ''}<span class="hint" style="margin:0" id="testMsg">${esc(UI.testMsg || '')}</span></div></section></div>`;
 }
+function vPw(first) {
+  return `<section class="card narrow"><h2>パスワードの変更</h2>${first ? '<p class="hint">誕生日などの初期パスワードは、同じ職場の人に知られていることがあります。自分だけが知っているものに変えてください。</p>' : ''}<form id="fPw" class="col"><label>今のパスワード<input name="cur" type="password" autocomplete="current-password" required></label>
+  <label>新しいパスワード（${MIN_PW}文字以上）<input name="pw" type="password" autocomplete="new-password" required minlength="${MIN_PW}"></label><label>新しいパスワード（確認）<input name="pw2" type="password" autocomplete="new-password" required></label>
+  <button class="dark">変更する</button><p class="err" id="pwErr"></p>${UI.flash && UI.flash.startsWith('パスワード') ? `<p class="ok-msg">${esc(UI.flash)}</p>` : ''}</form></section>`;
+}
+
 const TEST_BASE = 8000, TEST_PW = 'test1234';
 // [名前, 週日数, 週時間, 研修中, 出勤できる曜日, 開始, 終了]
 const TEST = [
@@ -352,41 +421,50 @@ async function delTestData() {
 
 /* ================= 従業員 ================= */
 function startStaff() {
-  P = { profile: null, settings: null, days: {}, note: '', loaded: false, all: null, mine: null };
-  UI.tab = 'req';
+  P = { profile: null, settings: null, days: {}, note: '', loaded: false, all: null, mine: null, pwSet: true };
+  UI.tab = null;
   subs.push(B.on('staff/' + me.uid, (v) => { if (!v) { B.signOut(); return; } P.profile = v; render(); }));
-  subs.push(B.on('public/settings', (v) => { P.settings = v || { period: defPeriod() }; render(); }));
+  subs.push(B.on('public/settings', (v) => { P.settings = v || { period: defPeriod() }; if (P.settings.presets?.[0] && !P.brushSet) { const p = arr(P.settings.presets); UI.bs = p[0].s; UI.be = p[0].e; } render(); }));
   subs.push(B.on('published/all', (v) => { P.all = v; render(); }, () => {}));
-  subs.push(B.on('published/mine/' + me.uid, (v) => { P.mine = v; render(); }, () => {}));
+  subs.push(B.on('published/mine/' + me.uid, (v) => { P.mine = v; P.mineLoaded = true; render(); }, () => { P.mineLoaded = true; render(); }));
+  subs.push(B.on('prefs/' + me.uid, (v) => { P.pwSet = !!v?.pwSet; render(); }, () => {}));
   B.get('avail/' + me.uid).then((v) => { P.days = v?.days || {}; P.note = v?.note || ''; P.at = v?.updatedAt || 0; P.loaded = true; render(); }).catch(() => { P.loaded = true; render(); });
+}
+function staffDefaultTab() {
+  if (!P.loaded || !P.settings || !P.mineLoaded) return null;
+  const upcoming = Object.keys(P.mine?.days || {}).some((d) => d >= today());
+  return !P.settings.locked && !P.at ? 'req' : upcoming ? 'shift' : 'req';
 }
 const saveMine = debounce(async () => {
   UI.saveState = '保存中…'; setSave();
-  try { P.at = Date.now(); await B.update('avail/' + me.uid, { days: pure(P.days) || {}, note: P.note.slice(0, 300), updatedAt: P.at }); UI.saveState = '保存しました ' + fmtAt(P.at); }
+  try { P.at = Date.now(); await B.update('avail/' + me.uid, { days: pure(P.days) || {}, note: P.note.slice(0, 300), updatedAt: P.at }); UI.saveState = '保存しました（' + fmtAt(P.at) + '）'; }
   catch (e) { UI.saveState = P.settings?.locked ? '受付が締め切られたため保存できませんでした' : '保存できませんでした：' + authMessage(e); }
   setSave();
 }, 400);
 const setSave = () => { const el = $('#saveState'); if (el) el.textContent = UI.saveState; };
-function vReq() {
+function pwBanner() { return P.pwSet ? '' : `<div class="note pwnote"><span>初期パスワードのままです。他の人に知られにくいものに変えてください。</span><button data-tab="pw">変更する</button></div>`; }
+function vReqS() {
   if (!P.loaded || !P.settings) return '<p class="empty">読み込み中…</p>';
-  const per = P.settings.period || defPeriod(), D = dates(per), locked = !!P.settings.locked;
-  const ok = D.filter((d) => P.days[d]?.t === 'ok').length, off = D.filter((d) => P.days[d]?.t === 'off').length;
-  return `<section class="card"><div class="bar2" style="justify-content:space-between"><div><h2>${md(per.start)} 〜 ${md(per.end)} の希望</h2>
-  <p class="hint" style="margin:0">契約：週${esc(P.profile?.wDays)}日・${esc(P.profile?.wHours)}時間　／　出勤可 <b>${ok}</b>日・希望休 <b>${D.length - ok}</b>日</p></div>
-  <span class="status ${locked ? 'closed-s' : ''}">${locked ? '受付終了' : '受付中'}</span></div></section>
-  <section class="card">${locked ? '<p class="hint"><b>受付は締め切られました。</b>変更したいときは店長に直接連絡してください。</p>' : avTools() + '<p class="hint">入力した内容は自動で保存されます。</p>'}
-  ${avCal(per, P.days, !locked)}
-  <label class="memo-in">店長へのメモ（任意）<textarea id="note" maxlength="300" ${locked ? 'disabled' : ''} placeholder="例：テスト期間なので1/20〜24はなるべく少なめ希望">${esc(P.note)}</textarea></label>
-  <p class="hint" id="saveState">${esc(UI.saveState || (P.at ? '最終保存 ' + fmtAt(P.at) : ''))}</p></section>`;
+  const st = P.settings, per = st.period || defPeriod(), D = dates(per), locked = !!st.locked, ok = D.filter((d) => P.days[d]?.t === 'ok').length;
+  const left = st.deadline ? Math.round((pd(st.deadline) - pd(today())) / 864e5) : null;
+  return `${pwBanner()}<section class="card shead"><div><p class="hint" style="margin:0">${md(per.start)}〜${md(per.end)} の希望</p>
+  <h2 class="pbig">${locked ? '受付は終了しました' : st.deadline ? `提出期限 ${mdw(st.deadline)}${left != null && left >= 0 ? `<small>あと${left}日</small>` : ''}` : '受付中'}</h2>
+  <p class="hint" style="margin:0">契約 週${esc(P.profile?.wDays)}日・${esc(P.profile?.wHours)}時間　／　出勤可 <b>${ok}</b>日・休 <b>${D.length - ok}</b>日</p></div>
+  <span class="status ${locked ? 'closed-s' : ''}">${locked ? '締切' : P.at ? '提出済み' : '未提出'}</span></section>
+  <section class="card">${locked ? '<p class="hint"><b>締め切られました。</b>変更したいときは店長に直接連絡してください。</p>' : brushBar(arr(st.presets), P.days) + brushHint}
+  ${avCal(per, P.days, !locked)}${locked ? '' : avTools()}
+  <label class="memo-in">店長へのメモ（任意）<textarea id="note" maxlength="300" ${locked ? 'disabled' : ''} placeholder="例：テスト期間なので20日〜24日はなるべく少なめ希望">${esc(P.note)}</textarea></label>
+  <p class="hint save-line" id="saveState">${esc(UI.saveState || (P.at ? '自動で保存されます（最終保存 ' + fmtAt(P.at) + '）' : '入力すると自動で保存されます'))}</p></section>`;
 }
-function vMine() {
+function vShiftS() {
   const m = P.mine, all = P.all, name = P.profile?.name;
-  if (!m && !all) return '<section class="card empty">まだシフトが公開されていません。</section>';
-  const per = m?.period || all?.period, D = per ? dates(per) : [];
-  const myDays = D.filter((d) => arr(m?.days?.[d]).length);
-  return `<section class="card"><h2>あなたのシフト</h2><p class="hint">公開日時 ${fmtAt(m?.at || all?.at)}</p>
-  ${myDays.length ? `<ul class="mylist">${myDays.map((d) => `<li><b class="n">${md(d)}<small class="${dow(d) === 0 ? 'su' : ''}">(${WD[dow(d)]})</small></b>${arr(m.days[d]).map((x) => `<span>${x.tr ? '<span class="tag">研修</span> ' : esc(x.label || '') + ' '}<b class="n">${sh(x.s)}–${sh(x.e)}</b>${x.bs ? `<small class="brk-t">休憩 ${sh(x.bs)}–${sh(x.be)}</small>` : ''}</span>`).join('')}</li>`).join('')}</ul>` : '<p class="empty">この期間のシフトはありません。</p>'}</section>
-  ${all ? `<section class="card"><h2>全員のシフト</h2><div class="scroll"><table class="lst"><thead><tr><th>名前</th>${D.map((d) => `<th>${md(d)}<br>${WD[dow(d)]}</th>`).join('')}</tr></thead><tbody>
+  if (!m && !all) return pwBanner() + '<section class="card empty">まだシフトが公開されていません。</section>';
+  const per = m?.period || all?.period, D = per ? dates(per) : [], t0 = today();
+  const myDays = D.filter((d) => arr(m?.days?.[d]).length), next = myDays.filter((d) => d >= t0);
+  const item = (d) => `<li class="${d === next[0] ? 'nx' : ''} ${d < t0 ? 'past' : ''}"><b class="n">${md(d)}<small class="${dow(d) === 0 ? 'su' : dow(d) === 6 ? 'sa' : ''}">(${WD[dow(d)]})</small></b>${arr(m.days[d]).map((x) => `<span>${x.tr ? '<span class="tag">研修</span> ' : esc(x.label || '') + ' '}<b class="n">${sh(x.s)}–${sh(x.e)}</b>${x.bs ? `<small class="brk-t">休憩 ${sh(x.bs)}–${sh(x.be)}</small>` : ''}</span>`).join('')}</li>`;
+  return `${pwBanner()}<section class="card"><div class="bar2" style="justify-content:space-between"><h2>あなたのシフト</h2><span class="hint" style="margin:0">公開 ${fmtAt(m?.at || all?.at)}・${myDays.length}日</span></div>
+  ${myDays.length ? `<ul class="mylist">${myDays.map(item).join('')}</ul>` : '<p class="empty">この期間のシフトはありません。</p>'}</section>
+  ${all ? `<section class="card"><h2>全員のシフト</h2><div class="scroll"><table class="lst"><thead><tr><th>名前</th>${D.map((d) => `<th class="${d === t0 ? 'td' : ''}">${md(d)}<br>${WD[dow(d)]}</th>`).join('')}</tr></thead><tbody>
   ${arr(all.table).map((r) => `<tr class="${r.name === name ? 'me' : ''}"><td>${esc(r.name)}</td>${D.map((d) => `<td>${esc(r.days?.[d] || '').replace(/ \/ /g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}`;
 }
 
@@ -396,34 +474,37 @@ function render() {
   const a = document.activeElement; let sel = null;
   if (a && app.contains(a)) { const at = [...a.attributes].find((x) => x.name.startsWith('data-')); sel = at ? `[${at.name}="${CSS.escape(at.value)}"]` : a.id ? '#' + a.id : null; }
   const bar = $('#who'), tabs = $('#tabs');
-  $('#localNote').innerHTML = isLocalMode ? '<div class="note">ローカルテストモードです（Firebase未設定）。このブラウザの中だけで動き、ログインの守りはありません。本番はREADMEの手順でFirebaseを設定してください。</div>' : '';
+  $('#localNote').innerHTML = isLocalMode ? '<div class="note">ローカルテストモードです（Firebase未設定）。このブラウザの中だけで動き、ログインの守りはありません。</div>' : '';
   if (!me) {
     bar.innerHTML = ''; tabs.innerHTML = '';
     app.innerHTML = vLogin(ownerSet !== null && ownerSet !== false);
     if (ownerSet === null) B.get('owner').then((v) => { ownerSet = !!v; render(); }).catch(() => { ownerSet = true; render(); });
     return;
   }
-  bar.innerHTML = me.role === 'loading' ? '' : `<span>${esc(me.role === 'admin' ? '管理者' : me.role === 'staff' ? (P?.profile?.name || '') : '')}<small>${esc(me.loginId || '')}</small></span><button id="logout">ログアウト</button>`;
+  bar.innerHTML = me.role === 'loading' ? '' : `<span>${esc(me.role === 'admin' ? '管理者' : me.role === 'staff' ? P?.profile?.name || '' : '')}<small>No.${esc(me.loginId || '')}</small></span><button id="logout">ログアウト</button>`;
   if (me.role === 'loading') { tabs.innerHTML = ''; app.innerHTML = '<p class="empty">読み込み中…</p>'; return; }
-  if (me.role === 'none') { tabs.innerHTML = ''; app.innerHTML = '<section class="card empty">このアカウントは従業員として登録されていません。店長に確認してください。<br><br><button id="logout2" class="dark">ログアウト</button></section>'; return; }
-  const T = me.role === 'admin' ? ADMIN_TABS : STAFF_TABS;
-  tabs.innerHTML = T.map(([k, l]) => `<button data-tab="${k}" aria-current="${UI.tab === k}">${l}</button>`).join('');
+  if (me.role === 'none') { tabs.innerHTML = ''; app.innerHTML = '<section class="card empty">このアカウントはスタッフとして登録されていません。店長に確認してください。<br><br><button id="logout2" class="dark">ログアウト</button></section>'; return; }
   if (me.role === 'admin') {
+    tabs.innerHTML = ADMIN_TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${UI.tab === k}">${l}${k === 'shift' && S.loaded && dirty() && S.pubAt ? '<i class="dot"></i>' : ''}</button>`).join('');
     if (!S.loaded) { app.innerHTML = '<p class="empty">読み込み中…</p>'; return; }
     paintTarget = () => (S.avail[UI.avEmp] ??= {});
-    onPaintEnd = () => B.set('avail/' + UI.avEmp + '/days', pure(S.avail[UI.avEmp]) || {}).then(() => B.set('avail/' + UI.avEmp + '/updatedAt', Date.now())).catch((e) => { UI.msg = authMessage(e); render(); });
-    app.innerHTML = ({ emp: vEmp, av: vAv, tpl: vTpl, shift: vShift, pub: vPub, set: vSet })[UI.tab]();
+    onPaintEnd = () => { const id = UI.avEmp; B.update('avail/' + id, { days: pure(S.avail[id]) || {}, updatedAt: Date.now() }).catch((e) => { UI.msg = authMessage(e); render(); }); };
+    app.innerHTML = ({ home: vHome, shift: vShiftA, req: vReqA, staff: vStaff, tpl: vTpl, set: vSet })[UI.tab]();
     $('#dl').innerHTML = S.emps.map((e) => `<option value="${esc(e.name)}"></option>`).join('');
   } else {
+    if (!UI.tab) UI.tab = staffDefaultTab();
+    tabs.innerHTML = STAFF_TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${UI.tab === k}">${l}${k === 'pw' && !P.pwSet ? '<i class="dot"></i>' : ''}</button>`).join('');
+    if (!UI.tab) { app.innerHTML = '<p class="empty">読み込み中…</p>'; return; }
     paintTarget = () => P.days;
     onPaintEnd = () => saveMine();
-    app.innerHTML = ({ req: vReq, mine: vMine, pw: vPw })[UI.tab]();
+    app.innerHTML = ({ req: vReqS, shift: vShiftS, pw: () => vPw(!P.pwSet) })[UI.tab]();
   }
   if (sel) app.querySelector(sel)?.focus();
 }
 function arm(key, fn) { if (UI.arm === key) { UI.arm = ''; fn(); } else { UI.arm = key; render(); setTimeout(() => { if (UI.arm === key) { UI.arm = ''; render(); } }, 4000); } }
 async function copyText(text) { const io = $('#io'), msg = $('#ioMsg'); try { await navigator.clipboard.writeText(text); if (msg) msg.textContent = 'コピーしました'; } catch { if (io) { io.classList.remove('hide'); io.value = text; io.select(); } if (msg) msg.textContent = '下の欄を選択してコピーしてください'; } }
 const isA = () => me?.role === 'admin', isS = () => me?.role === 'staff';
+const curPeriod = () => (isA() ? S.period : P.settings?.period || defPeriod());
 
 /* ================= イベント ================= */
 document.addEventListener('submit', async (ev) => {
@@ -442,7 +523,6 @@ document.addEventListener('submit', async (ev) => {
       try { await B.update('', { owner: u, ['admins/' + u]: { loginId: id, at: Date.now() } }); }
       catch (x) { e.textContent = '既に管理者が登録されています'; settingUp = false; await B.signOut(); return; }
       settingUp = false; ownerSet = true;
-      await B.set('public/settings', { period: defPeriod(), locked: false, shareAll: true });
       route({ uid: u });
     } catch (x) { settingUp = false; e.textContent = authMessage(x); }
   }
@@ -464,9 +544,14 @@ document.addEventListener('submit', async (ev) => {
     try { const u = await B.createAccount(id, el.pw.value); await B.set('admins/' + u, { loginId: id, at: Date.now() }); f.reset(); } catch (x) { e.textContent = authMessage(x); }
   }
   if (f.id === 'fPw') {
-    const e = $('#pwErr'); e.textContent = '';
+    const e = $('#pwErr'); e.textContent = ''; e.className = 'err';
     if (el.pw.value !== el.pw2.value) return (e.textContent = '新しいパスワードが一致しません');
-    try { await B.changePassword(el.cur.value, el.pw.value); f.reset(); e.textContent = '変更しました'; e.className = 'ok-msg'; } catch (x) { e.textContent = authMessage(x); }
+    if (el.pw.value === el.cur.value) return (e.textContent = '今と違うパスワードにしてください');
+    try {
+      await B.changePassword(el.cur.value, el.pw.value); f.reset();
+      if (isS()) { await B.set('prefs/' + me.uid, { pwSet: true }).catch(() => {}); }
+      UI.flash = 'パスワードを変更しました。次からは新しいパスワードでログインしてください。'; render();
+    } catch (x) { e.textContent = authMessage(x); }
   }
 });
 
@@ -475,46 +560,47 @@ document.addEventListener('click', async (ev) => {
   if (t.id === 'logout' || t.id === 'logout2') { B.signOut(); return; }
   if (ds.tab) { UI.tab = ds.tab; UI.arm = ''; UI.flash = ''; if (isA()) try { localStorage.setItem('autoshift-tab', UI.tab); } catch {} render(); scrollTo(0, 0); return; }
   // 希望カレンダー（共用）
-  if (ds.mode) { UI.mode = ds.mode; return render(); }
-  if (ds.dow !== undefined && t.closest('.paint')) { if (UI.mode === 'pick') return; const per = isA() ? S.period : P.settings.period; dates(per).filter((d) => dow(d) === +ds.dow).forEach(paint); onPaintEnd(); return render(); }
-  if (t.id === 'applyAll') { if (UI.mode !== 'pick') { dates(isA() ? S.period : P.settings.period).forEach(paint); onPaintEnd(); } return render(); }
+  if (ds.brush) { [UI.bs, UI.be] = ds.brush.split('|'); if (isS()) P.brushSet = true; return render(); }
+  if (ds.dow !== undefined && t.closest('.paint')) {
+    const a = paintTarget(), ds7 = dates(curPeriod()).filter((d) => dow(d) === +ds.dow);
+    const act = ds7.every((d) => actFor(a, d) === 'clear') ? 'clear' : 'set';
+    ds7.forEach((d) => paintSet(a, d, act)); onPaintEnd(); return render();
+  }
+  if (t.id === 'applyAll') { const a = paintTarget(); dates(curPeriod()).forEach((d) => paintSet(a, d, 'set')); onPaintEnd(); return render(); }
   if (t.id === 'clearAv') return arm('clr', () => { const a = paintTarget(); for (const k in a) delete a[k]; onPaintEnd(); render(); });
   if (!isA()) return;
   // ---- 以下は管理者だけ ----
+  if (t.id === 'lockNow') { S.locked = true; saveSettings(); return render(); }
+  if (t.id === 'unlock') { S.locked = false; saveSettings(); return render(); }
+  if (t.id === 'genHome') { UI.tab = 'shift'; runGen(); return; }
+  if (t.id === 'publish') return publish();
+  if (t.id === 'nextPeriod') return arm('next', () => { S.period = { start: ds.s, end: ds.e }; S.locked = false; S.deadline = ''; S.lock = {}; UI.day = null; UI.flash = ''; saveSettings(); commitA(); });
+  if (ds.goreq) { UI.avEmp = ds.goreq; UI.tab = 'req'; return render(); }
+  if (ds.avemp) { UI.avEmp = ds.avemp; render(); scrollTo(0, 0); return; }
+  if (ds.view) { UI.view = ds.view; if (ds.day) UI.day = ds.day; return render(); }
+  if (ds.day) { UI.day = ds.day; return render(); }
+  if (ds.dstep) { const D = dates(S.period), i = D.indexOf(UI.day) + +ds.dstep; if (D[i]) UI.day = D[i]; render(); $('.dstrip [aria-current=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); return; }
   if (ds.delEmp) return arm('e' + ds.delEmp, async () => {
     const id = ds.delEmp; S.ng = S.ng.filter((p) => !p.includes(id));
     for (const d in S.result) S.result[d].rows.forEach((r) => { if (r.emp === id) r.emp = null; });
-    try { await B.update('', { ['staff/' + id]: null, ['avail/' + id]: null }); } catch (e) { UI.msg = authMessage(e); }
+    try { await B.update('', { ['staff/' + id]: null, ['avail/' + id]: null, ['published/mine/' + id]: null }); } catch (e) { UI.msg = authMessage(e); }
     commitA();
   });
   if (t.id === 'addNg') { const a = $('#ngA').value, b = $('#ngB').value; if (a && b && a !== b && !isNG(S, a, b)) S.ng.push([a, b]); return commitA(); }
   if (ds.delNg) { S.ng.splice(+ds.delNg, 1); return commitA(); }
-  if (t.id === 'addTpl') { const n = { id: uid(), name: 'パターン' + (S.tpls.length + 1), slots: [{ id: uid(), label: '早番', s: '09:00', e: '14:00', n: 1 }, { id: uid(), label: '遅番', s: '17:00', e: '22:00', n: 1 }] }; S.tpls.push(n); for (let w = 0; w < 7; w++) S.wk[w] = [...arr(S.wk[w]).filter((x) => x !== '-'), n.id]; return commitA(); }
-  if (ds.delTpl) return arm('t' + ds.delTpl, () => { const id = ds.delTpl; S.tpls = S.tpls.filter((x) => x.id !== id); for (let w = 0; w < 7; w++) S.wk[w] = keep(arr(S.wk[w]).filter((x) => x !== id && x !== '-')); for (const d in S.dayTpls) S.dayTpls[d] = keep(S.dayTpls[d].filter((x) => x !== id && x !== '-')); commitA(); });
-  if (ds.addSlot) { const tp = S.tpls.find((x) => x.id === ds.addSlot), l = tp.slots[tp.slots.length - 1]; tp.slots.push({ id: uid(), label: '枠', s: l?.s || '09:00', e: l?.e || '17:00', n: 1 }); return commitA(); }
-  if (ds.delSlot) { const [ti, si] = ds.delSlot.split('|'), tp = S.tpls.find((x) => x.id === ti); tp.slots = tp.slots.filter((s) => s.id !== si); return commitA(); }
+  if (t.id === 'addTpl') { const n = { id: uid(), name: 'パターン' + (S.tpls.length + 1), slots: [{ id: uid(), label: '早番', s: '09:00', e: '14:00', n: 1 }, { id: uid(), label: '遅番', s: '17:00', e: '22:00', n: 1 }] }; S.tpls.push(n); for (let w = 0; w < 7; w++) S.wk[w] = [...arr(S.wk[w]).filter((x) => x !== '-'), n.id]; return commitA(true); }
+  if (ds.delTpl) return arm('t' + ds.delTpl, () => { const id = ds.delTpl; S.tpls = S.tpls.filter((x) => x.id !== id); for (let w = 0; w < 7; w++) S.wk[w] = keep(arr(S.wk[w]).filter((x) => x !== id && x !== '-')); for (const d in S.dayTpls) S.dayTpls[d] = keep(S.dayTpls[d].filter((x) => x !== id && x !== '-')); commitA(true); });
+  if (ds.addSlot) { const tp = S.tpls.find((x) => x.id === ds.addSlot), l = tp.slots[tp.slots.length - 1]; tp.slots.push({ id: uid(), label: '枠', s: l?.s || '09:00', e: l?.e || '17:00', n: 1 }); return commitA(true); }
+  if (ds.delSlot) { const [ti, si] = ds.delSlot.split('|'), tp = S.tpls.find((x) => x.id === ti); tp.slots = tp.slots.filter((s) => s.id !== si); return commitA(true); }
   if (ds.resetDc) { delete S.dayTpls[ds.resetDc]; return commitA(); }
-  if (t.id === 'gen') {
-    const list = dates(S.period).filter((d) => !S.lock[d]); t.textContent = '生成中…'; t.disabled = true;
-    setTimeout(() => { gen(S, list, Math.max(40, Math.min(300, Math.floor(9000 / (list.length || 1))))); const u = unfilled(S, dates(S.period)); UI.msg = `${list.length}日分を生成しました${S.emps.some((e) => e.trainee) ? '（研修中の人は対象外）' : ''}。${u ? '埋まらない枠は、出勤できる人がいないか、法定時間を超えてしまう枠です。' : ''}`; commitA(); }, 30);
-    return;
-  }
+  if (t.id === 'gen') { t.textContent = '作成中…'; t.disabled = true; setTimeout(runGen, 30); return; }
   if (t.id === 'unlockAll') { S.lock = {}; return commitA(); }
   if (ds.regen) { const d = ds.regen; delete S.lock[d]; gen(S, [d], 150); return commitA(); }
-  if (ds.addtr) { const d = ds.addtr, r = (S.result[d] ??= { tpl: '-', rows: [], ex: [] }); const f = r.rows[0]; r.ex.push({ name: S.emps.find((e) => e.trainee)?.name || '', s: f?.s || '09:00', e: f?.e || '17:00' }); S.lock[d] = true; return commitA(); }
-  if (ds.deltr) { const [d, j] = ds.deltr.split('|'); S.result[d].ex.splice(+j, 1); return commitA(); }
-  if (t.id === 'publish') {
-    const { mine, table } = publishData(S), at = Date.now(), M = {};
-    S.emps.forEach((e) => { M[e.id] = { period: S.period, at, days: mine[e.id]?.days || {} }; });
-    try { await B.set('published', pure({ at, all: S.shareAll ? { period: S.period, at, table } : null, mine: M })); UI.flash = '公開しました。従業員の「確定シフト」に表示されます。'; } catch (e) { UI.flash = '公開できませんでした：' + authMessage(e); }
-    return render();
-  }
-  if (t.id === 'unpublish') return arm('unpub', async () => { try { await B.remove('published'); UI.flash = '公開を取り下げました。'; } catch (e) { UI.flash = authMessage(e); } render(); });
-  if (t.id === 'cpTsv') { const D = dates(S.period), { table } = publishData(S); return copyText([['名前', ...D.map((d) => `${md(d)}(${WD[dow(d)]})`)].join('\t'), ...table.map((r) => [r.name, ...D.map((d) => r.days[d] || '')].join('\t'))].join('\n')); }
-  if (ds.day) { UI.day = ds.day; return render(); }
-  if (ds.dstep) { const D = dates(S.period), i = D.indexOf(UI.day) + +ds.dstep; if (D[i]) UI.day = D[i]; return render(); }
   if (ds.addfree) { const d = ds.addfree, r = (S.result[d] ??= { tpl: '-', rows: [], ex: [] }); r.rows.push({ sl: null, emp: null, s: '09:00', e: '17:00' }); S.lock[d] = true; UI.listOpen = true; return commitA(); }
   if (ds.delrow) { const [d, i] = ds.delrow.split('|'); S.result[d].rows.splice(+i, 1); S.lock[d] = true; return commitA(); }
+  if (ds.addtr) { const d = ds.addtr, r = (S.result[d] ??= { tpl: '-', rows: [], ex: [] }); const f = r.rows[0]; r.ex.push({ name: S.emps.find((e) => e.trainee)?.name || '', s: f?.s || '09:00', e: f?.e || '17:00' }); S.lock[d] = true; UI.listOpen = true; return commitA(); }
+  if (ds.deltr) { const [d, j] = ds.deltr.split('|'); S.result[d].ex.splice(+j, 1); S.lock[d] = true; return commitA(); }
+  if (t.id === 'cpTsv') { const D = dates(S.period), { table } = publishData(S); return copyText([['名前', ...D.map((d) => mdw(d))].join('\t'), ...table.map((r) => [r.name, ...D.map((d) => r.days[d] || '')].join('\t'))].join('\n')); }
   if (t.id === 'addTest') return addTestData();
   if (t.id === 'delTest') return arm('deltest', delTestData);
   if (ds.delAdmin) return arm('a' + ds.delAdmin, async () => { try { await B.remove('admins/' + ds.delAdmin); } catch (e) { $('#adminErr').textContent = authMessage(e); } });
@@ -522,12 +608,13 @@ document.addEventListener('click', async (ev) => {
 
 document.addEventListener('change', (ev) => {
   const t = ev.target, ds = t.dataset;
-  if (t.id === 'bs' || t.id === 'be') { UI[t.id] = t.value; if (UI.mode !== 'ok') { UI.mode = 'ok'; render(); } return; }
+  if (t.id === 'bs' || t.id === 'be') { UI[t.id] = t.value; if (isS()) P.brushSet = true; return render(); }
   if (t.id === 'note' && isS()) { P.note = t.value; saveMine(); return; }
   if (!isA()) return;
-  if (t.id === 'ps' || t.id === 'pe') { if (t.value) S.period[t.id === 'ps' ? 'start' : 'end'] = t.value; if (S.period.end < S.period.start) S.period.end = S.period.start; saveSettings(); return render(); }
-  if (t.id === 'locked') { S.locked = t.checked; saveSettings(); return render(); }
+  if (t.id === 'ps' || t.id === 'pe') { if (t.value) S.period[t.id === 'ps' ? 'start' : 'end'] = t.value; if (S.period.end < S.period.start) S.period.end = S.period.start; UI.day = null; saveSettings(); return render(); }
+  if (t.id === 'dline') { S.deadline = t.value; saveSettings(); return render(); }
   if (t.id === 'shareAll') { S.shareAll = t.checked; saveSettings(); return render(); }
+  if (t.id === 'showOff') { UI.showOff = t.checked; return render(); }
   if (ds.e) {
     const [id, k] = ds.e.split('|'), e = empOf(S, id); let v;
     if (k === 'trainee') v = t.checked;
@@ -535,10 +622,8 @@ document.addEventListener('change', (ev) => {
     else v = +t.value || 0;
     B.update('staff/' + id, { [k]: v }).catch((x) => { UI.msg = authMessage(x); render(); }); return;
   }
-  if (t.id === 'avEmp') { UI.avEmp = t.value; return render(); }
-  if (t.id === 'showOff') { UI.showOff = t.checked; return render(); }
-  if (ds.tn) { S.tpls.find((x) => x.id === ds.tn).name = t.value.trim() || '無題'; return commitA(); }
-  if (ds.sf) { const [ti, si, k] = ds.sf.split('|'), s = S.tpls.find((x) => x.id === ti).slots.find((x) => x.id === si); s[k] = k === 'n' ? Math.max(0, +t.value || 0) : t.value; return commitA(); }
+  if (ds.tn) { S.tpls.find((x) => x.id === ds.tn).name = t.value.trim() || '無題'; return commitA(true); }
+  if (ds.sf) { const [ti, si, k] = ds.sf.split('|'), s = S.tpls.find((x) => x.id === ti).slots.find((x) => x.id === si); s[k] = k === 'n' ? Math.max(0, +t.value || 0) : t.value; return commitA(true); }
   if (ds.wk) { const [ti, w] = ds.wk.split('|'), a = arr(S.wk[w]).filter((x) => x !== '-'); S.wk[w] = keep(t.checked ? [...a, ti] : a.filter((x) => x !== ti)); return commitA(); }
   if (ds.dc) { const [d, ti] = ds.dc.split('|'), a = candIds(S, d).filter((x) => x !== '-'); S.dayTpls[d] = keep(t.checked ? [...new Set([...a, ti])] : a.filter((x) => x !== ti)); return commitA(); }
   if (ds.tplsel) { const d = ds.tplsel; if (t.value) { gen(S, [d], 150, t.value); S.lock[d] = true; } return commitA(); }
@@ -546,7 +631,11 @@ document.addEventListener('change', (ev) => {
   if (ds.pos) { const [d, i] = ds.pos.split('|'); S.result[d].rows[+i].emp = t.value || null; S.lock[d] = true; return commitA(); }
   if (ds.pt) { const [d, i, k] = ds.pt.split('|'); if (t.value) S.result[d].rows[+i][k] = t.value; S.lock[d] = true; return commitA(); }
   if (ds.pb || ds.xb) { const [d, i, k] = (ds.pb || ds.xb).split('|'), x = ds.pb ? S.result[d].rows[+i] : S.result[d].ex[+i]; if (t.value) { x[k] = t.value; x.bm = true; } if (tm(x.be) <= tm(x.bs)) delete x.bm; S.lock[d] = true; return commitA(); }
-  if (ds.xf) { const [d, j, k] = ds.xf.split('|'); S.result[d].ex[+j][k] = k === 'name' ? t.value.trim() : t.value; return commitA(); }
+  if (ds.xf) { const [d, j, k] = ds.xf.split('|'); S.result[d].ex[+j][k] = k === 'name' ? t.value.trim() : t.value; S.lock[d] = true; return commitA(); }
+});
+app.addEventListener('keydown', (ev) => { // カレンダーはキーボードでも操作できる
+  const c = ev.target.closest?.('.paint [data-date]'); if (!c || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+  ev.preventDefault(); const a = paintTarget(), d = c.dataset.date; paintSet(a, d, actFor(a, d)); onPaintEnd(); app.querySelector(`.paint [data-date="${d}"]`)?.focus();
 });
 
 document.addEventListener('toggle', (ev) => { if (ev.target.classList?.contains('lst-ed')) UI.listOpen = ev.target.open; }, true);
@@ -604,9 +693,10 @@ const gEnd = () => {
 };
 app.addEventListener('pointerup', gEnd); app.addEventListener('pointercancel', () => { gd = null; render(); });
 
-let drag = false, last = null, settingUp = false;
-app.addEventListener('pointerdown', (ev) => { const c = ev.target.closest('.paint [data-date]'); if (!c) return; ev.preventDefault(); drag = UI.mode !== 'pick'; last = c.dataset.date; paint(last); });
-addEventListener('pointermove', (ev) => { if (!drag) return; const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.paint [data-date]'); if (el && el.dataset.date !== last) { last = el.dataset.date; paint(last); } });
+/* ---- 希望カレンダーのタップ・なぞり ---- */
+let drag = false, dragAct = 'set', last = null, settingUp = false;
+app.addEventListener('pointerdown', (ev) => { const c = ev.target.closest('.paint [data-date]'); if (!c) return; ev.preventDefault(); const a = paintTarget(); drag = true; last = c.dataset.date; dragAct = actFor(a, last); paintSet(a, last, dragAct); });
+addEventListener('pointermove', (ev) => { if (!drag) return; const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.paint [data-date]'); if (el && el.dataset.date !== last) { last = el.dataset.date; paintSet(paintTarget(), last, dragAct); } });
 const end = () => { if (drag) { drag = false; onPaintEnd?.(); render(); } };
 addEventListener('pointerup', end); addEventListener('pointercancel', end);
 

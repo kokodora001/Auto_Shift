@@ -3,7 +3,7 @@
 //  （画面にも Firebase にも依存しない純粋な関数だけを置く）
 // =============================================================
 // バージョン（app.js / store.js / logic.js の3つで同じ値にそろえる）
-export const LOGIC_VERSION = '1.6.0';
+export const LOGIC_VERSION = '2.0.0';
 export const WD = ['日', '月', '火', '水', '木', '金', '土'];
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const tm = (t) => { if (!t) return 0; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
